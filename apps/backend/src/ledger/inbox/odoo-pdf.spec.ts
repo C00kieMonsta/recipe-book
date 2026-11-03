@@ -62,4 +62,36 @@ describe("Odoo grouped invoices", () => {
     ).toThrow("totaux");
     expect(parseOdooInvoicePages(["A scanned page"])).toBeNull();
   });
+
+  it("keeps a printed rounding line separate from VAT and accepts a one-cent rounded base", () => {
+    const printed = invoicePage(1)
+      .replace("300,00 €", "100,00 €")
+      .replace("6% sur 100,00 €  6,00 €", "6% sur 100,01 €  6,00 €")
+      .replace("21% sur 200,00 €  42,00 €", "21% sur 0,00 €  0,00 €")
+      .replace("Total  348,00 €", "Arrondi  0,02 €\nTotal  106,02 €");
+    const result = parseOdooInvoicePages([printed])?.[0].invoice;
+    expect(result).toMatchObject({
+      htva: 100,
+      vatAmount: 6,
+      totalTvac: 106.02,
+      roundingAdjustment: 0.02,
+    });
+    expect(result?.vatLines).toEqual([
+      { rate: 6, base: 100.01, amount: 6 },
+      { rate: 21, base: 0, amount: 0 },
+    ]);
+  });
+  it("preserves negative printed rounding", () => {
+    const printed = invoicePage(2)
+      .replace("300,00 €", "100,00 €")
+      .replace("TVA 6% sur 100,00 €  6,00 €", "TVA 6% sur 100,00 €  6,00 €")
+      .replace("TVA 21% sur 200,00 €  42,00 €", "TVA 21% sur 0,00 €  0,00 €")
+      .replace("Total  348,00 €", "Arrondi  -0,02 €\nTotal  105,98 €");
+    expect(parseOdooInvoicePages([printed])?.[0].invoice).toMatchObject({
+      totalTvac: 105.98,
+      htva: 100,
+      vatAmount: 6,
+      roundingAdjustment: -0.02,
+    });
+  });
 });

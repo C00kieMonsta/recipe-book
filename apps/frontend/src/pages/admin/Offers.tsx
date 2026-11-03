@@ -10,6 +10,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { useTopTitle } from "@/components/admin/AdminLayout";
 import OffersTabs from "@/components/admin/OffersTabs";
+import OfferTemplatePdfs from "@/components/admin/OfferTemplatePdfs";
 import {
   ActionMenu,
   Button,
@@ -469,6 +470,8 @@ export default function Offers() {
           </div>
         </div>
       )}
+
+      <OfferTemplatePdfs />
 
       <FromEventDialog open={fromEvent} onClose={() => setFromEvent(false)} mode="create" onPick={createFromEvent} />
       <DeleteOfferDialog offer={deleting} onClose={() => setDeleting(null)} onDeleted={(o) => setOffers((prev) => prev.filter((x) => x.offerId !== o.offerId))} />

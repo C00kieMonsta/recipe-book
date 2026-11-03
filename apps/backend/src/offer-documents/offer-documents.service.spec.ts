@@ -8,9 +8,19 @@ import { OfferDocumentsService } from "./offer-documents.service";
 
 type Item = Record<string, unknown>;
 type UpdateCall = { table: string; key: Record<string, string>; fields: Item; options: UpdateOptions };
+type S3Call = { key: string; body: Buffer; contentType: string };
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 const conditionFailure = () => Object.assign(new Error("cond"), { name: "ConditionalCheckFailedException" });
+
+class FakeS3 {
+  uploads: S3Call[] = [];
+  deleted: string[] = [];
+  presigned: { key: string; opts: { filename?: string; inline?: boolean } }[] = [];
+  async upload(key: string, body: Buffer, contentType: string) { this.uploads.push({ key, body, contentType }); }
+  async delete(key: string) { this.deleted.push(key); }
+  async presignedUrl(key: string, opts: { filename?: string; inline?: boolean } = {}) { this.presigned.push({ key, opts }); return "https://example.test/file.pdf"; }
+}
 
 // In-memory stand-in for DdbService: one Map per table, rows keyed by their first attribute.
 class FakeDdb {
@@ -151,16 +161,68 @@ const createBody = (title: string, year = 2026): CreateOfferDocumentRequest => (
 function build() {
   const ddb = new FakeDdb();
   const offers = new FakeOffers();
+  const s3 = new FakeS3();
   const settings = { get: async () => ({ prestationTypes: DEFAULT_PRESTATION_TYPES }) };
   const service = new OfferDocumentsService(
     ddb as unknown as DdbService,
     offers as unknown as OffersService,
     settings as unknown as SettingsService,
+    s3 as unknown as import("../shared/s3.service").S3Service,
   );
   const seed = (document: OfferDocument) =>
     ddb.seed("settings", { settingsId: `document:${document.documentId}`, document, updatedAt: document.updatedAt });
-  return { ddb, offers, service, seed };
+  return { ddb, offers, s3, service, seed };
 }
+
+const pdfFile = (overrides: Partial<Express.Multer.File> = {}) => ({
+  originalname: "Offre type.pdf",
+  mimetype: "application/pdf",
+  size: 8,
+  buffer: Buffer.from("%PDF-sample"),
+  ...overrides,
+}) as Express.Multer.File;
+
+describe("OfferDocumentsService offer template PDFs", () => {
+  it("rejects non-PDF content and lists only template rows", async () => {
+    const { ddb, service } = build();
+    await expect(service.uploadTemplate(pdfFile({ buffer: Buffer.from("not a pdf") }))).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.uploadTemplate(pdfFile({ mimetype: "image/png" }))).rejects.toBeInstanceOf(BadRequestException);
+    ddb.seed("settings", { settingsId: "global", company: { name: "Company" } });
+    ddb.seed("settings", { settingsId: "document:d1", document: { documentId: "d1" } });
+    ddb.seed("settings", { settingsId: "offer-template-pdf:a", template: { templateId: "a", filename: "a.pdf", size: 1, createdAt: NOW } });
+
+    expect(await service.listTemplates()).toEqual([{ templateId: "a", filename: "a.pdf", size: 1, createdAt: NOW }]);
+  });
+
+  it("stores the PDF and removes its object if metadata cannot be written", async () => {
+    const { ddb, s3, service } = build();
+    const uploaded = await service.uploadTemplate(pdfFile());
+    expect(uploaded).toMatchObject({ filename: "Offre type.pdf", size: 8 });
+    expect(s3.uploads[0]).toMatchObject({ key: `offer-template-pdfs/${uploaded.templateId}.pdf`, contentType: "application/pdf" });
+
+    const putIfAbsent = ddb.putIfAbsent.bind(ddb);
+    ddb.putIfAbsent = async () => { throw new Error("DynamoDB unavailable"); };
+    await expect(service.uploadTemplate(pdfFile())).rejects.toThrow("DynamoDB unavailable");
+    expect(s3.deleted).toEqual([expect.stringMatching(/^offer-template-pdfs\/.+\.pdf$/)]);
+    ddb.putIfAbsent = putIfAbsent;
+  });
+
+  it("returns inline and download URLs with the stored filename, then deletes metadata and object", async () => {
+    const { ddb, s3, service } = build();
+    const uploaded = await service.uploadTemplate(pdfFile());
+    expect(await service.templateUrl(uploaded.templateId)).toBe("https://example.test/file.pdf");
+    expect(await service.templateUrl(uploaded.templateId, true)).toBe("https://example.test/file.pdf");
+    expect(s3.presigned.map((call) => call.opts)).toEqual([
+      { filename: "Offre type.pdf", inline: true },
+      { filename: "Offre type.pdf", inline: false },
+    ]);
+
+    await service.deleteTemplate(uploaded.templateId);
+    expect(s3.deleted).toContain(`offer-template-pdfs/${uploaded.templateId}.pdf`);
+    await expect(service.templateUrl(uploaded.templateId)).rejects.toBeInstanceOf(NotFoundException);
+    expect(ddb.raw("settings", `offer-template-pdf:${uploaded.templateId}`)).toBeUndefined();
+  });
+});
 
 describe("OfferDocumentsService.getAll", () => {
   it("keeps only the document: items and sorts year descending then title", async () => {

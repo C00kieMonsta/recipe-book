@@ -1,13 +1,32 @@
 import { z } from "zod";
-import { isoDate, money, moneyNonnegative, vatRate, yearMonth } from "./primitives";
+import {
+  isoDate,
+  money,
+  moneyNonnegative,
+  vatRate,
+  yearMonth,
+} from "./primitives";
 
-const paymentMethodSchema = z.enum(["virement", "cash", "bancontact", "payconiq", "autre"]);
+const paymentMethodSchema = z.enum([
+  "virement",
+  "cash",
+  "bancontact",
+  "payconiq",
+  "autre",
+]);
 
-const vatIdentity = (e: { htva: number; totalTvac: number; vatAmount: number;
+const vatIdentity = (e: {
+  htva: number;
+  totalTvac: number;
+  vatAmount: number;
+  roundingAdjustment?: number;
 }) =>
-  Math.abs(e.htva + e.vatAmount - e.totalTvac) < 0.011;
+  Math.abs(e.htva + e.vatAmount + (e.roundingAdjustment ?? 0) - e.totalTvac) <
+  0.011;
 
-export const ledgerVatLineSchema = z.object({ rate: vatRate, base: money, amount: money }).strict();
+export const ledgerVatLineSchema = z
+  .object({ rate: vatRate, base: money, amount: money })
+  .strict();
 export const ledgerPurchaseItemSchema = z
   .object({
     lineId: z.string().min(1).max(80),
@@ -17,11 +36,18 @@ export const ledgerPurchaseItemSchema = z
     htva: money.nullable(),
   })
   .strict();
-const vatBreakdownIdentity = (e: { htva: number; vatAmount: number; vatLines?: { rate: number; base: number; amount: number }[];
+const vatBreakdownIdentity = (e: {
+  htva: number;
+  vatAmount: number;
+  vatLines?: { rate: number; base: number; amount: number }[];
 }) =>
-  !e.vatLines || (new Set(e.vatLines.map((line) => line.rate)).size === e.vatLines.length &&
-    Math.abs(e.vatLines.reduce((sum, line) => sum + line.base, 0) - e.htva) < 0.011 &&
-    Math.abs(e.vatLines.reduce((sum, line) => sum + line.amount, 0) - e.vatAmount) < 0.011);
+  !e.vatLines ||
+  (new Set(e.vatLines.map((line) => line.rate)).size === e.vatLines.length &&
+    Math.abs(e.vatLines.reduce((sum, line) => sum + line.base, 0) - e.htva) <
+      0.011 &&
+    Math.abs(
+      e.vatLines.reduce((sum, line) => sum + line.amount, 0) - e.vatAmount,
+    ) < 0.011);
 
 const base = {
   date: isoDate,
@@ -34,6 +60,7 @@ const base = {
   htva: money,
   vatRate,
   vatAmount: money,
+  roundingAdjustment: money.optional(),
   vatLines: z.array(ledgerVatLineSchema).min(1).max(4).optional(),
   paymentStatus: z.enum(["unknown", "confirmed"]).optional(),
 };
@@ -42,7 +69,16 @@ export const salesEntrySchema = z
   .object({
     ...base,
     book: z.literal("ventes"),
-    kind: z.enum(["facture", "acompte", "comptoir", "bon_cadeau", "note_de_credit", "commission", "ca_mensuel", "autre"]),
+    kind: z.enum([
+      "facture",
+      "acompte",
+      "comptoir",
+      "bon_cadeau",
+      "note_de_credit",
+      "commission",
+      "ca_mensuel",
+      "autre",
+    ]),
     prestationType: z.string().optional(),
     refEntryId: z.string().optional(),
     paid: z.boolean().default(false),
@@ -61,11 +97,18 @@ export const purchaseEntrySchema = z
     purchaseItems: z.array(ledgerPurchaseItemSchema).max(1000).optional(),
     personName: z.string().optional(),
     hourlyRate: moneyNonnegative.optional(),
-    shifts: z.array(z.object({ date: isoDate, hours: z.number().positive() }).strict()).optional(),
+    shifts: z
+      .array(z.object({ date: isoDate, hours: z.number().positive() }).strict())
+      .optional(),
   })
   .strict();
 
-const signRule = (e: { kind: string; totalTvac: number; htva: number; vatAmount: number; number?: string;
+const signRule = (e: {
+  kind: string;
+  totalTvac: number;
+  htva: number;
+  vatAmount: number;
+  number?: string;
 }) =>
   e.kind === "note_de_credit"
     ? e.totalTvac <= 0 && e.htva <= 0 && e.vatAmount <= 0 && !!e.number
@@ -74,7 +117,10 @@ const signRule = (e: { kind: string; totalTvac: number; htva: number; vatAmount:
 export const createLedgerEntrySchema = z
   .discriminatedUnion("book", [salesEntrySchema, purchaseEntrySchema])
   .refine(vatIdentity, "HTVA + TVA doit égaler TVAC")
-  .refine(vatBreakdownIdentity, "La ventilation TVA doit correspondre aux totaux")
+  .refine(
+    vatBreakdownIdentity,
+    "La ventilation TVA doit correspondre aux totaux",
+  )
   .refine(signRule, "montants négatifs réservés aux notes de crédit");
 export type CreateLedgerEntryRequest = z.infer<typeof createLedgerEntrySchema>;
 
@@ -97,10 +143,15 @@ export const lockMonthSchema = z
     note: z.string().trim().optional(),
   })
   .strict()
-  .refine((v) => v.mpSource !== "saisi" || v.rawMaterial !== undefined, "montant requis pour la source saisie");
+  .refine(
+    (v) => v.mpSource !== "saisi" || v.rawMaterial !== undefined,
+    "montant requis pour la source saisie",
+  );
 export type LockMonthRequest = z.infer<typeof lockMonthSchema>;
 
-export const unlockMonthSchema = z.object({ ym: yearMonth, reason: z.string().trim().min(1) }).strict();
+export const unlockMonthSchema = z
+  .object({ ym: yearMonth, reason: z.string().trim().min(1) })
+  .strict();
 export type UnlockMonthRequest = z.infer<typeof unlockMonthSchema>;
 
 // One invoice from an external export (Odoo); a credit note keeps negative amounts.
@@ -112,6 +163,7 @@ export const importLedgerRowSchema = z
     htva: money,
     vatRate,
     vatAmount: money,
+    roundingAdjustment: money.optional(),
     vatLines: z.array(ledgerVatLineSchema).min(1).max(4).optional(),
     totalTvac: money,
     paid: z.boolean().default(false),
@@ -120,10 +172,15 @@ export const importLedgerRowSchema = z
   })
   .strict()
   .refine(vatIdentity, "HTVA + TVA doit égaler TVAC")
-  .refine(vatBreakdownIdentity, "La ventilation TVA doit correspondre aux totaux");
+  .refine(
+    vatBreakdownIdentity,
+    "La ventilation TVA doit correspondre aux totaux",
+  );
 export type ImportLedgerRow = z.infer<typeof importLedgerRowSchema>;
 
-export const importLedgerSchema = z.object({ rows: z.array(importLedgerRowSchema).min(1).max(2000) }).strict();
+export const importLedgerSchema = z
+  .object({ rows: z.array(importLedgerRowSchema).min(1).max(2000) })
+  .strict();
 export type ImportLedgerRequest = z.infer<typeof importLedgerSchema>;
 // Alias kept so both names resolve.
 export const importLedgerRequestSchema = importLedgerSchema;
@@ -143,7 +200,10 @@ export const extractedInvoiceSchema = z
     totalTvac: z.number().nullable(),
     htva: z.number().nullable(),
     vatAmount: z.number().nullable(),
-    vatLines: z.array(z.object({ rate: z.number(), base: z.number(), amount: z.number() })),
+    roundingAdjustment: z.number().nullable().optional(),
+    vatLines: z.array(
+      z.object({ rate: z.number(), base: z.number(), amount: z.number() }),
+    ),
     kindGuess: z.enum(["facture", "note_de_credit", "acompte", "autre"]),
     paid: z.boolean().nullable(),
     confidence: z.number().min(0).max(1),
@@ -161,7 +221,8 @@ export const extractedInvoiceSchema = z
           })
           .strict(),
       )
-      .max(1000).optional(),
+      .max(1000)
+      .optional(),
   })
   .strict();
 export type ExtractedInvoice = z.infer<typeof extractedInvoiceSchema>;
@@ -221,7 +282,11 @@ export interface InboxProposal {
 
 export interface InboxBatchProposal {
   // Each invoice has its own uploaded document and can be confirmed independently.
-  invoices: (InboxProposal & { name: string; size: number; pageStart?: number; pageEnd?: number;
+  invoices: (InboxProposal & {
+    name: string;
+    size: number;
+    pageStart?: number;
+    pageEnd?: number;
   })[];
 }
 

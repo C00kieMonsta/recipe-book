@@ -38,7 +38,7 @@ export default function AFacturer() {
   const year = today.slice(0, 4);
   const { toast } = useToast();
   const touch = useTouchScreen();
-  const { inputs, events, entries, clients, settings, invoicing, loading, notConfigured, error, reload } = useReportInputs(year);
+  const { inputs, events, entries, clients, settings, invoicing, loading, notConfigured, error, reload } = useReportInputs(year, true);
   const [busy, setBusy] = useState<string | null>(null);
   // Invoices issued elsewhere: the ledger sections give way to the invoiced marker.
   const externe = invoicing === "externe";
@@ -66,12 +66,12 @@ export default function AFacturer() {
     setBusy(eventIds[0] ?? null);
     try {
       for (const id of eventIds) await api.events.update(id, { invoicedAt: today });
-      toast({ title: "Marqué comme facturé" });
-      reload();
+      toast({ title: eventIds.length > 1 ? "Facture du mois marquée comme envoyée" : "Facture marquée comme envoyée" });
     } catch (e) {
       toast({ title: e instanceof Error ? e.message : "Erreur", variant: "destructive" });
     } finally {
       setBusy(null);
+      reload();
     }
   };
 
@@ -88,6 +88,7 @@ export default function AFacturer() {
     <div className={markMode ? "max-w-doc" : "max-w-doc pb-28 md:pb-0"}>
       {error && <div className="mb-4"><Callout tone="danger">{error}</Callout></div>}
       {notConfigured && <div className="mb-4"><Callout emoji="💶">{NOT_CONFIGURED}</Callout></div>}
+      <p className="mb-4 text-sm text-muted-foreground">Après l'envoi depuis votre outil habituel, cliquez sur « Facture envoyée » pour retirer l'événement de la liste. Le marquage peut être annulé depuis la fiche de l'événement.</p>
 
       {!markMode && (
         <div className="hidden grid-cols-2 divide-x divide-border rounded-lg bg-surface md:grid">
@@ -136,7 +137,7 @@ export default function AFacturer() {
                     key={`${m.clientId}-${m.ym}`}
                     action={
                       <Button variant="link" size="sm" disabled={busy !== null} onClick={() => void markInvoiced(m.eventIds)}>
-                        Marquer le mois facturé
+                        Facture du mois envoyée
                       </Button>
                     }
                   >
@@ -150,7 +151,7 @@ export default function AFacturer() {
                     key={e.eventId}
                     action={
                       <Button variant="link" size="sm" disabled={busy !== null} onClick={() => void markInvoiced([e.eventId])}>
-                        Marquer facturé
+                        Facture envoyée
                       </Button>
                     }
                   >
@@ -180,9 +181,14 @@ export default function AFacturer() {
                     <Row
                       key={`${m.clientId}-${m.ym}`}
                       action={
-                        <Button as={Link} to={`/comptes/journal?client=${m.clientId}&prefill=month&ym=${m.ym}`} variant={actionVariant} size="sm" className={actionClass}>
-                          Facturer le mois
-                        </Button>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button as={Link} to={`/comptes/journal?client=${m.clientId}&prefill=month&ym=${m.ym}`} variant={actionVariant} size="sm" className={actionClass}>
+                            Facturer le mois
+                          </Button>
+                          <Button variant="link" size="sm" disabled={busy !== null} onClick={() => void markInvoiced(m.eventIds)}>
+                            Facture du mois envoyée
+                          </Button>
+                        </div>
                       }
                     >
                       <span className="font-medium">{m.clientName}</span>
@@ -194,9 +200,14 @@ export default function AFacturer() {
                     <Row
                       key={e.eventId}
                       action={
-                        <Button as={Link} to={`/events/${e.eventId}?facturer=1#facturation`} variant={actionVariant} size="sm" className={actionClass}>
-                          Facturer
-                        </Button>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button as={Link} to={`/events/${e.eventId}?facturer=1#facturation`} variant={actionVariant} size="sm" className={actionClass}>
+                            Facturer
+                          </Button>
+                          <Button variant="link" size="sm" disabled={busy !== null} onClick={() => void markInvoiced([e.eventId])}>
+                            Facture envoyée
+                          </Button>
+                        </div>
                       }
                     >
                       <Link to={`/events/${e.eventId}`} className={LINK}>{e.label}</Link>

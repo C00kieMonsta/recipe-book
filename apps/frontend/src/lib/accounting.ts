@@ -44,7 +44,11 @@ export interface MonthGroup {
   entries: LedgerEntry[];
 }
 
-// Groups by ym, newest month first, entries by date then creation order.
+export function newestLedgerEntryFirst(a: LedgerEntry, b: LedgerEntry): number {
+  return b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt) || b.entryId.localeCompare(a.entryId);
+}
+
+// Groups by ym, newest month and newest entries first.
 export function groupEntriesByMonth(entries: LedgerEntry[]): MonthGroup[] {
   const byYm = new Map<string, LedgerEntry[]>();
   for (const e of entries) {
@@ -57,7 +61,7 @@ export function groupEntriesByMonth(entries: LedgerEntry[]): MonthGroup[] {
     .sort(([a], [b]) => b.localeCompare(a))
     .map(([ym, list]) => ({
       ym,
-      entries: [...list].sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt)),
+      entries: [...list].sort(newestLedgerEntryFirst),
     }));
 }
 
@@ -183,11 +187,25 @@ export function applyJournalFilter(entries: LedgerEntry[], filter: JournalFilter
   }
 }
 
-// Month entries of one book, by date then creation order.
+function searchKey(value: string): string {
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("fr");
+}
+
+export function searchJournalEntries(entries: LedgerEntry[], query: string, clients: { clientId: string; name: string }[]): LedgerEntry[] {
+  const terms = searchKey(query).trim().split(/\s+/).filter(Boolean);
+  if (!terms.length) return entries;
+  const clientNames = new Map(clients.map((client) => [client.clientId, client.name]));
+  return entries.filter((entry) => {
+    const text = searchKey([entry.number, entry.label, entry.supplier, entry.personName, entry.clientId ? clientNames.get(entry.clientId) : undefined].filter(Boolean).join(" "));
+    return terms.every((term) => text.includes(term));
+  });
+}
+
+// Month entries of one book, newest first.
 export function entriesOfMonth(entries: LedgerEntry[], ym: string, book?: LedgerBook): LedgerEntry[] {
   return entries
     .filter((e) => entryYm(e) === ym && (book === undefined || e.book === book))
-    .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
+    .sort(newestLedgerEntryFirst);
 }
 
 // ---- Totals ----

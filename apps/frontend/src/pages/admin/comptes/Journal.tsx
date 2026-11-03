@@ -50,10 +50,12 @@ import {
   ledgerErrorMessage,
   mmYyyy,
   monthLabel,
+  newestLedgerEntryFirst,
   personSummaries,
   prestationLabel,
   purchaseTotals,
   salesTotals,
+  searchJournalEntries,
   type JournalFilter,
 } from "@/lib/accounting";
 import { downloadMonthCsv, exportLedgerXlsx } from "@/lib/ledger-export";
@@ -281,8 +283,10 @@ export default function Journal() {
   const filter: JournalFilter = filterParam && chips.some((c) => c.key === filterParam) ? filterParam : "tous";
   // Sales type filter: an empty value means entries without prestation type.
   const typeParam = book === "ventes" ? params.get("type") : null;
+  const query = params.get("q") ?? "";
+  const searching = query.trim().length > 0;
 
-  const data = useReportInputs(year);
+  const data = useReportInputs(year, true);
   const { inputs, entries, events, settings, clients, invoicing, loading, notConfigured, error, reload } = data;
   // Invoices issued in another tool (Odoo): the month's revenue is typed or imported.
   const externe = invoicing === "externe";
@@ -309,9 +313,10 @@ export default function Journal() {
   const locked = Boolean(monthClose?.lockedAt);
   const monthEntries = useMemo(() => entriesOfMonth(entries, ym, book), [entries, ym, book]);
   const shown = useMemo(() => {
-    const filtered = applyJournalFilter(monthEntries, filter);
+    const source = searching ? searchJournalEntries(entries.filter((e) => e.book === book), query, clients).sort(newestLedgerEntryFirst) : monthEntries;
+    const filtered = applyJournalFilter(source, filter);
     return typeParam === null ? filtered : filtered.filter((e) => (e.prestationType ?? "") === typeParam);
-  }, [monthEntries, filter, typeParam]);
+  }, [monthEntries, entries, book, searching, query, clients, filter, typeParam]);
   const sales = useMemo(() => salesTotals(shown, settings), [shown, settings]);
   const purchases = useMemo(() => purchaseTotals(shown), [shown]);
   const monthSales = useMemo(() => entriesOfMonth(entries, ym, "ventes"), [entries, ym]);
@@ -595,7 +600,7 @@ export default function Journal() {
     PIECE_COLUMN,
   ];
 
-  const emptyText = book === "ventes"
+  const emptyText = searching ? "Aucune facture ne correspond à cette recherche." : book === "ventes"
     ? externe ? "Aucune vente ce mois. Saisissez le CA du mois ou importez les factures." : `Aucune ligne pour ${monthLabel(ym)}.`
     : `Aucun achat pour ${monthLabel(ym)}.`;
   const emptyAction = book === "ventes" && externe ? { label: "Saisir le CA du mois", onClick: openMonthly } : { label: "+ Nouvelle ligne", onClick: openNew };
@@ -606,7 +611,7 @@ export default function Journal() {
       rows={shown}
       rowKey={(e) => e.entryId}
       onRowClick={(e) => setForm({ entry: e })}
-      empty={<EmptyState message={emptyText} action={emptyAction} />}
+      empty={<EmptyState message={emptyText} action={searching ? undefined : emptyAction} />}
       footer={
         book === "ventes"
           ? { label: "Total", tvac: fmtEur(sales.tvac), htva: fmtEur(sales.htva) }
@@ -632,14 +637,14 @@ export default function Journal() {
         ))}
       </div>
       {shown.length === 0 && (
-        <EmptyState message={emptyText} action={emptyAction} />
+        <EmptyState message={emptyText} action={searching ? undefined : emptyAction} />
       )}
       <div className="sticky bottom-0 -mx-4 mt-2 border-t border-divider bg-background px-4 py-2 text-sm tabular-nums">
         {book === "ventes" ? (
           <>
             <div className="flex justify-between"><span className="text-muted-foreground">Σ TVAC</span><span className="font-semibold">{fmtEur(sales.tvac)}</span></div>
             <div className="flex justify-between"><span className="text-muted-foreground">Σ HTVA</span><span className="font-semibold">{fmtEur(sales.htva)}</span></div>
-            <div className="flex justify-between"><span className="text-muted-foreground">Total CA {mmYyyy(ym)}</span><span className="font-semibold">{fmtEur(sales.totalCa)}</span></div>
+            <div className="flex justify-between"><span className="text-muted-foreground">{searching ? "CA des résultats" : `Total CA ${mmYyyy(ym)}`}</span><span className="font-semibold">{fmtEur(sales.totalCa)}</span></div>
           </>
         ) : (
           <>
@@ -654,7 +659,7 @@ export default function Journal() {
   const salesDetail = (
     <SectionToggle title={`Détail du CA par type · ${fmtEur(sales.totalCa)}`} storageKey="journal-ca-type">
       <div>
-        <StatRowLine label={`Total CA ${mmYyyy(ym)}`} value={<span className="font-medium">{fmtEur(sales.totalCa)}</span>} />
+        <StatRowLine label={searching ? "CA des résultats" : `Total CA ${mmYyyy(ym)}`} value={<span className="font-medium">{fmtEur(sales.totalCa)}</span>} />
         {sales.byType.filter((t) => t.amount !== 0).map((t) => (
           <StatRowLine key={t.label} label={t.label} value={money(t.amount)} />
         ))}
@@ -690,6 +695,18 @@ export default function Journal() {
   return (
     <div>
       {toolbar}
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        <input
+          type="search"
+          className="input-field w-full md:max-w-sm"
+          aria-label="Rechercher une facture par client ou numéro"
+          placeholder="Client, fournisseur ou n° de facture…"
+          value={query}
+          onChange={(e) => setParam({ q: e.target.value })}
+          onKeyDown={(e) => { if (e.key === "Escape") setParam({ q: null }); }}
+        />
+        {searching && <span className="text-sm text-muted-foreground">{shown.length} résultat{shown.length > 1 ? "s" : ""} · tous les mois et toutes les années</span>}
+      </div>
 
       {error && (
         <div className="mt-3"><Callout tone="danger">{error}</Callout></div>
@@ -751,7 +768,7 @@ export default function Journal() {
           kind={form.kind}
           title={form.title}
           allowMonthly={externe}
-          locked={form.entry ? locked || form.entry.locked : locked}
+          locked={form.entry ? Boolean(settings?.monthCloses?.[form.entry.ym]?.lockedAt || form.entry.locked) : locked}
           eventOptions={eventOptions}
           clientOptions={clientOptions}
           prestationTypes={settings?.prestationTypes}

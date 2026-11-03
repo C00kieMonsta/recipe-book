@@ -262,6 +262,7 @@ export default function Apercu() {
           </div>
 
           <Section title="CA par mois" action={<Legend year={year} />}>
+            <p className="mb-3 text-sm text-muted-foreground">Prévision (signé) : total HTVA des événements encodés, à venir et terminés, selon leur date. Comprend la nourriture et les suppléments, même si la facture a déjà été envoyée.</p>
             <MonthlyChart data={chartData} />
           </Section>
 

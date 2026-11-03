@@ -466,7 +466,6 @@ export default function OfferDocuments() {
           </div>
         </div>
       )}
-
       <Dialog
         open={importOpen}
         onClose={() => { if (!busy) setImportOpen(false); }}

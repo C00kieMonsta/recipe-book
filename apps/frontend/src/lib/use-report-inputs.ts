@@ -21,7 +21,7 @@ export interface ReportData {
 }
 
 /** Loads everything the Comptabilité pages and the event billing section need for one year; ledger entries cover N, N-1 and N-2. */
-export function useReportInputs(year: string | number): ReportData {
+export function useReportInputs(year: string | number, allLedgerEntries = false): ReportData {
   const [entries, setEntries] = useState<LedgerEntry[]>([]);
   const [events, setEvents] = useState<AppEvent[]>([]);
   const [recipes, setRecipes] = useState<Recipe[]>([]);
@@ -39,15 +39,16 @@ export function useReportInputs(year: string | number): ReportData {
     let cancelled = false;
     setLoading(true);
     setError(null);
+    setNotConfigured(false);
     const y = Number(year);
     // Prior-year figures and the invoice prefill read N-1 and N-2 from the same array.
-    const ledgerYear = (yr: number) =>
-      api.ledger.list(String(yr)).catch((e: unknown) => {
-        if (e instanceof ApiError && e.status === 503) { setNotConfigured(true); return [] as LedgerEntry[]; }
+    const ledgerYear = (yr?: number) =>
+      api.ledger.list(yr).catch((e: unknown) => {
+        if (e instanceof ApiError && e.status === 503) { if (!cancelled) setNotConfigured(true); return [] as LedgerEntry[]; }
         throw e;
       });
     Promise.all([
-      Promise.all([y, y - 1, y - 2].map(ledgerYear)).then((lists) => lists.flat()),
+      allLedgerEntries ? ledgerYear() : Promise.all([y, y - 1, y - 2].map(ledgerYear)).then((lists) => lists.flat()),
       api.events.list(),
       api.recipes.list(),
       api.ingredients.list(),
@@ -64,7 +65,7 @@ export function useReportInputs(year: string | number): ReportData {
       .catch((e: unknown) => { if (!cancelled) setError(e instanceof Error ? e.message : "Erreur de chargement"); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [year, tick]);
+  }, [year, tick, allLedgerEntries]);
 
   const inputs = useMemo<ReportInputs | null>(() => {
     if (!settings) return null;

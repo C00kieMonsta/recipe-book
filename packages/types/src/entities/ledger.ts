@@ -13,7 +13,11 @@ export type SalesKind =
   | "autre";
 export type PurchaseKind = "mp" | "personnel" | "autre";
 export type PaymentMethod =
-  | "virement" | "cash" | "bancontact" | "payconiq" | "autre";
+  | "virement"
+  | "cash"
+  | "bancontact"
+  | "payconiq"
+  | "autre";
 export type LedgerBook = "ventes" | "achats";
 
 export interface LedgerShift {
@@ -62,6 +66,8 @@ export interface LedgerEntry {
   htva: number;
   vatRate: VatRate;
   vatAmount: number;
+  // Printed invoice rounding that is included in TVAC but is not VAT.
+  roundingAdjustment?: number;
   // Printed VAT breakdown. vatRate remains the legacy display fallback.
   vatLines?: LedgerVatLine[];
   refEntryId?: string;

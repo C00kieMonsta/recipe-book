@@ -6,7 +6,7 @@ import { DEFAULT_PRESTATION_TYPES } from "../entities/settings";
 import { calcEventCost } from "./costing";
 import { daysBetween, ymOf } from "./dates";
 import { round2, sumMoney } from "./money";
-import { pricePerGuestOf, shortEventName, signedRevenue } from "./planning";
+import { monthSignedRevenue, pricePerGuestOf, shortEventName, signedRevenue } from "./planning";
 
 // Everything the Comptabilité pages need; every figure is derived from this at render time.
 export interface ReportInputs {
@@ -439,7 +439,7 @@ export function apercu(year: number, inputs: ReportInputs): Apercu {
       caN,
       delta: delta(amount, caN1.amount),
       objectif,
-      prevision: auReel(ym, inputs).totalSigne,
+      prevision: monthSignedRevenue(inputs.events, ym),
       atteint: objectif !== undefined ? amount >= objectif : undefined,
     };
   });

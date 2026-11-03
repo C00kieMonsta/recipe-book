@@ -39,6 +39,7 @@ import type {
   ProposedAction,
   ApplyResponse,
   OfferDocument,
+  OfferTemplatePdf,
   CreateOfferDocumentRequest,
   UpdateOfferDocumentRequest,
   DuplicateOfferDocumentRequest,
@@ -360,6 +361,10 @@ export const api = {
   },
   offerDocuments: {
     list: cached("offerDocuments", () => request<OfferDocument[]>("/admin/offer-documents")),
+    listTemplates: cached("offerTemplatePdfs", () => request<OfferTemplatePdf[]>("/admin/offer-documents/templates")),
+    uploadTemplate: withInvalidate(["offerTemplatePdfs"], (file: File) => uploadRequest<OfferTemplatePdf>("/admin/offer-documents/templates", file)),
+    templateUrl: (id: string, download = false) => request<{ url: string }>(`/admin/offer-documents/templates/${id}/url${download ? "?download=true" : ""}`),
+    deleteTemplate: withInvalidate(["offerTemplatePdfs"], (id: string) => request<{ ok: boolean }>(`/admin/offer-documents/templates/${id}`, { method: "DELETE" })),
     get: (id: string) => request<OfferDocument>(`/admin/offer-documents/${id}`),
     create: withInvalidate(["offerDocuments"], (data: CreateOfferDocumentRequest) => request<OfferDocument>("/admin/offer-documents", json("POST", data))),
     // data.updatedAt is the stamp the editor loaded; the server answers 409 DOCUMENT_CHANGED when it moved.

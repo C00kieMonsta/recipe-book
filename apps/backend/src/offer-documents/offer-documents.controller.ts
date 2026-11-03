@@ -1,7 +1,8 @@
-import { BadRequestException, Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Delete, Get, Param, Patch, Post, UploadedFile, UseGuards, UseInterceptors, Query } from "@nestjs/common";
+import { FileInterceptor } from "@nestjs/platform-express";
 import { createOfferDocumentSchema, duplicateOfferDocumentSchema, updateOfferDocumentSchema } from "@packages/types";
 import { AdminGuard } from "../auth/admin.guard";
-import { OfferDocumentsService } from "./offer-documents.service";
+import { MAX_OFFER_TEMPLATE_PDF_BYTES, OfferDocumentsService } from "./offer-documents.service";
 
 @UseGuards(AdminGuard)
 @Controller("admin/offer-documents")
@@ -11,6 +12,32 @@ export class OfferDocumentsController {
   @Get()
   async list() {
     return this.documents.getAll();
+  }
+
+  @Get("templates")
+  async listTemplates() {
+    return this.documents.listTemplates();
+  }
+
+  @Post("templates")
+  @UseInterceptors(FileInterceptor("file", {
+    limits: { fileSize: MAX_OFFER_TEMPLATE_PDF_BYTES, files: 1 },
+    fileFilter: (_req, file, cb) => cb(null, file.mimetype === "application/pdf"),
+  }))
+  async uploadTemplate(@UploadedFile() file?: Express.Multer.File) {
+    if (!file) throw new BadRequestException("Choisissez un fichier PDF");
+    return this.documents.uploadTemplate(file);
+  }
+
+  @Get("templates/:id/url")
+  async templateUrl(@Param("id") id: string, @Query("download") download?: string) {
+    return { url: await this.documents.templateUrl(id, download === "true") };
+  }
+
+  @Delete("templates/:id")
+  async deleteTemplate(@Param("id") id: string) {
+    await this.documents.deleteTemplate(id);
+    return { ok: true };
   }
 
   @Post("import-2026")

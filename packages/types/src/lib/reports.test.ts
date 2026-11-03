@@ -394,11 +394,25 @@ describe("apercu", () => {
     expect(a.totals.objectif).toBeUndefined();
   });
 
-  it("takes Prévision from Au réel", () => {
+  it("takes Prévision from encoded events without adding ledger entries", () => {
     const events = [event({ eventId: "signed", date: "2026-12-20", guestCount: 50, sellingPricePerGuest: 45 })];
     const a = apercu(2026, inputs({ entries, events, settings: settingsWithHistory }));
-    expect(a.rows[11].prevision).toBe(2550);
-    expect(a.totals.prevision).toBe(3050);
+    expect(a.rows[11].prevision).toBe(2250);
+    expect(a.totals.prevision).toBe(2250);
+  });
+
+  it.each(["app", "externe"] as const)("keeps invoiced and sent events in Prévision in %s mode", (invoicing) => {
+    const events = [
+      event({ eventId: "invoiced", date: "2026-10-20", status: "completed", guestCount: 10, sellingPricePerGuest: 30 }),
+      event({ eventId: "sent", date: "2026-10-21", status: "completed", invoicedAt: "2026-10-22", pricingMode: "total", sellingTotal: 400, revenueLines: [{ label: "Livraison", amount: 25, vatRate: 21 }] }),
+      event({ eventId: "future", date: "2026-11-10", status: "upcoming", guestCount: 20, sellingPricePerGuest: 15 }),
+      event({ eventId: "other-year", date: "2027-10-20", guestCount: 100, sellingPricePerGuest: 50 }),
+    ];
+    const entries = [entry({ date: "2026-11-02", htva: 500, eventIds: ["invoiced"] }), entry({ date: "2026-10-10", htva: 99, kind: "commission" })];
+    const a = apercu(2026, inputs({ entries, events, settings: settings({ invoicing }) }));
+    expect(a.rows[9].prevision).toBe(725);
+    expect(a.rows[10].prevision).toBe(300);
+    expect(a.totals.prevision).toBe(1025);
   });
 
   it("compares periods from the ledger only when every month is a ledger month", () => {

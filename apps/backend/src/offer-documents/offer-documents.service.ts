@@ -9,14 +9,19 @@ import type {
   Offer,
   OfferDocument,
   OfferDocumentItem,
+  OfferTemplatePdf,
   UpdateOfferDocumentRequest,
 } from "@packages/types";
 import { DEFAULT_PRESTATION_TYPES, MAX_OFFER_DOCUMENTS, createOfferDocumentSchema, offerFromSection, offerSyncFromSection } from "@packages/types";
 import { DdbService, UpdateOptions } from "../shared/ddb.service";
 import { OffersService } from "../offers/offers.service";
 import { SettingsService } from "../settings/settings.service";
+import { S3Service } from "../shared/s3.service";
 
 const KEY_PREFIX = "document:";
+const TEMPLATE_PREFIX = "offer-template-pdf:";
+const TEMPLATE_OBJECT_PREFIX = "offer-template-pdfs/";
+export const MAX_OFFER_TEMPLATE_PDF_BYTES = 20 * 1024 * 1024;
 const MAX_TRIES = 5;
 const FIXTURE_PATH = join(__dirname, "fixtures", "offer-documents-2026.json");
 
@@ -75,7 +80,49 @@ function readFixture(): CreateOfferDocumentRequest[] {
 export class OfferDocumentsService {
   private get table() { return this.ddb.tables.settings; }
 
-  constructor(private ddb: DdbService, private offers: OffersService, private settings: SettingsService) {}
+  constructor(private ddb: DdbService, private offers: OffersService, private settings: SettingsService, private s3: S3Service) {}
+
+  async listTemplates(): Promise<OfferTemplatePdf[]> {
+    const items = await this.ddb.scanAll(this.table);
+    return items
+      .filter((item) => typeof item.settingsId === "string" && item.settingsId.startsWith(TEMPLATE_PREFIX) && typeof item.template === "object" && item.template !== null)
+      .map((item) => item.template as OfferTemplatePdf)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  async uploadTemplate(file: Express.Multer.File): Promise<OfferTemplatePdf> {
+    if (file.size > MAX_OFFER_TEMPLATE_PDF_BYTES) throw new BadRequestException("PDF trop volumineux (20 Mo maximum)");
+    if (file.mimetype !== "application/pdf" || file.buffer.subarray(0, 5).toString("ascii") !== "%PDF-") {
+      throw new BadRequestException("Le fichier doit être un PDF valide");
+    }
+    const templateId = randomUUID();
+    const filename = file.originalname.replace(/[\\/\u0000-\u001f]/g, "_").slice(0, 180) || "offre.pdf";
+    const createdAt = new Date().toISOString();
+    const template: OfferTemplatePdf = { templateId, filename, size: file.size, createdAt };
+    const key = `${TEMPLATE_OBJECT_PREFIX}${templateId}.pdf`;
+    await this.s3.upload(key, file.buffer, "application/pdf");
+    try {
+      await this.ddb.putIfAbsent(this.table, { settingsId: `${TEMPLATE_PREFIX}${templateId}`, template, objectKey: key }, "settingsId");
+    } catch (err) {
+      await this.s3.delete(key).catch(() => undefined);
+      throw err;
+    }
+    return template;
+  }
+
+  async templateUrl(templateId: string, download = false): Promise<string> {
+    const item = await this.ddb.get(this.table, { settingsId: `${TEMPLATE_PREFIX}${templateId}` }) as { template?: OfferTemplatePdf; objectKey?: string } | null;
+    if (!item?.template || !item.objectKey) throw new NotFoundException("PDF introuvable");
+    return this.s3.presignedUrl(item.objectKey, { filename: item.template.filename, inline: !download });
+  }
+
+  async deleteTemplate(templateId: string): Promise<void> {
+    const key = { settingsId: `${TEMPLATE_PREFIX}${templateId}` };
+    const item = await this.ddb.get(this.table, key) as { objectKey?: string } | null;
+    if (!item?.objectKey) throw new NotFoundException("PDF introuvable");
+    await this.ddb.delete(this.table, key);
+    await this.s3.delete(item.objectKey);
+  }
 
   // Every document, archived included, year descending then title.
   async getAll(): Promise<OfferDocument[]> {
