@@ -45,7 +45,7 @@ export class ClientsService {
 
   async getAll(): Promise<Client[]> {
     const items = await this.ddb.scanAll(this.table);
-    return items as unknown as Client[];
+    return (items as unknown as Client[]).sort((a, b) => a.name.localeCompare(b.name, "fr", { sensitivity: "base", numeric: true }));
   }
 
   async get(clientId: string): Promise<Client | null> {

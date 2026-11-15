@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { CalendarDays, CheckCircle2, EyeOff, MoreHorizontal, Pencil, Plus, Printer, Share2, ShoppingCart, Trash2, UserPlus, X } from "lucide-react";
 import type { AppEvent, DayItem, Ingredient, Person, PrepLine, PrepStatus, PrepTask, PrestationTypeSetting, Recipe, ScaledIngredient } from "@packages/types";
 import {
   addDays, calcRecipeCost, checklistCount, completionFields, courseIndex, datesOfIsoWeek, DEFAULT_PRESTATION_TYPES, filterByPerson, fmtQty, fmtTime, groupByPerson, groupByRecipe, isoWeekOf, longDayLabel,
-  parseIsoWeek, parseYmd, personName, prepLinesForDate, prepTasksForDate, scaledIngredients, shortDayLabel, shortEventName, weekPlan,
+  courseBucket, courseOf, parseIsoWeek, parseYmd, personName, prepLinesForDate, prepTasksForDate, scaledIngredients, shortDayLabel, shortEventName, weekPlan,
 } from "@packages/types";
 import { api, ApiError, errorReason } from "@/lib/api";
 import { publishAssistantSelection } from "@/lib/assistant-context";
@@ -305,8 +305,9 @@ export default function Day() {
   );
 
   const groups = useMemo<Group[]>(() => {
-    const tasksGroup: Group[] = allTasks.length > 0
-      ? [{ key: TASKS_KEY, title: "Tâches", count: plural(allTasks.length, "tâche"), lines: visible(allTasks) }]
+    const unlinkedTasks = allTasks.filter((task) => !task.recipeLineId);
+    const tasksGroup: Group[] = unlinkedTasks.length > 0
+      ? [{ key: TASKS_KEY, title: "Tâches", count: plural(unlinkedTasks.length, "tâche"), lines: visible(unlinkedTasks) }]
       : [];
     if (mode === "evenement") {
       const own = dayEvents.map((ev) => {
@@ -340,9 +341,17 @@ export default function Day() {
     if (mode === "categorie") {
       const order: string[] = [];
       for (const l of allLines) if (!order.includes(l.course)) order.push(l.course);
+      const taskCourse = (task: PrepTask) => {
+        const line = eventById.get(task.eventId)?.recipes.find((line) => line.lineId === task.recipeLineId);
+        return courseBucket(courseOf(line ?? {}, recipeById.get(task.recipeId ?? "")), courses);
+      };
+      for (const task of allTasks.filter((task) => task.recipeLineId)) {
+        const course = taskCourse(task);
+        if (!order.includes(course)) order.push(course);
+      }
       order.sort((a, b) => courseIndex(a, courses) - courseIndex(b, courses));
       const byCourse = order.map((course) => {
-        const cLines = allLines.filter((l) => l.course === course);
+        const cLines: DayItem[] = [...allLines.filter((l) => l.course === course), ...allTasks.filter((task) => task.recipeLineId && taskCourse(task) === course)];
         return { key: course, title: course, count: plural(cLines.length, "préparation"), lines: visible(cLines) };
       });
       return [...byCourse, ...tasksGroup];
@@ -361,14 +370,22 @@ export default function Day() {
         personId: g.personId,
       }));
     }
-    const byRecipe = groupByRecipe(allLines).map((g) => {
+    const recipeLines = [...allLines];
+    for (const task of allTasks) {
+      if (!task.recipeLineId || recipeLines.some((line) => line.eventId === task.eventId && line.lineId === task.recipeLineId)) continue;
+      const event = eventById.get(task.eventId);
+      const line = event?.recipes.find((line) => line.lineId === task.recipeLineId);
+      if (!event || !line) continue;
+      recipeLines.push({ kind: "recipe", eventId: event.eventId, eventName: event.name, lineId: line.lineId, recipeId: line.recipeId, recipeName: recipeById.get(line.recipeId)?.name ?? line.recipeId, portions: line.portions, course: courseBucket(courseOf(line, recipeById.get(line.recipeId)), courses), prepStatus: line.prepStatus ?? "todo", date: safeDate, eventDate: event.date, moved: event.date !== safeDate, assignedTo: [], ownAssignment: false });
+    }
+    const byRecipe = groupByRecipe(recipeLines).map((g) => {
       const rLines = allLines.filter((l) => l.recipeId === g.recipeId);
       return {
         key: g.recipeId,
         title: g.recipeName,
         count: `${g.total} portions`,
         subtitle: g.parts.map((p) => `${p.label} ${p.portions}`).join(" · "),
-        lines: visible(rLines),
+        lines: visible<DayItem>([...rLines, ...allTasks.filter((task) => task.recipeLineId && task.recipeId === g.recipeId)]),
         recipe: recipeById.get(g.recipeId),
         total: g.total,
       };
@@ -525,16 +542,17 @@ export default function Day() {
       mode: "edit",
       eventId: task.eventId,
       taskId: task.taskId,
-      initial: { label: task.label, date: task.date, eventId: task.eventId, assignedTo: task.ownAssignment ? task.assignedTo : [], notes: task.notes ?? "" },
+      initial: { label: task.label, date: task.date, eventId: task.eventId, assignedTo: task.ownAssignment ? task.assignedTo : [], notes: task.notes ?? "", recipeLineId: task.recipeLineId ?? null },
     });
   };
 
   const submitTask = async (value: TaskDialogValue) => {
     if (!taskDialog) return;
-    const eventId = taskDialog.mode === "create" ? value.eventId : taskDialog.eventId;
+    const eventId = value.eventId;
     try {
       if (taskDialog.mode === "create") {
         await addTask(eventId, {
+          ...(value.recipeLineId ? { recipeLineId: value.recipeLineId } : {}),
           label: value.label,
           date: value.date,
           ...(value.assignedTo.length ? { assignedTo: value.assignedTo } : {}),
@@ -542,7 +560,13 @@ export default function Day() {
         });
         toast({ title: "Tâche ajoutée" });
       } else if (taskDialog.taskId) {
-        await patchTask(eventId, taskDialog.taskId, { label: value.label, date: value.date, assignedTo: value.assignedTo, notes: value.notes });
+        const patch = { label: value.label, date: value.date, assignedTo: value.assignedTo, notes: value.notes, recipeLineId: value.recipeLineId };
+        if (eventId === taskDialog.eventId) await patchTask(eventId, taskDialog.taskId, patch);
+        else {
+          const result = await api.events.tasks.transfer(taskDialog.eventId, taskDialog.taskId, eventId, patch);
+          replaceEvent(result.source);
+          replaceEvent(result.target);
+        }
         toast({ title: "Tâche enregistrée" });
       }
     } catch (e) {
@@ -575,9 +599,9 @@ export default function Day() {
   };
 
   // The composer toasts its own error; a 409 still refreshes the event.
-  const composerAdd = async (eventId: string, label: string) => {
+  const composerAdd = async (eventId: string, label: string, recipeLineId?: string) => {
     try {
-      await addTask(eventId, { label, date: safeDate });
+      await addTask(eventId, { label, date: safeDate, ...(recipeLineId ? { recipeLineId } : {}) });
     } catch (e) {
       refetchOn409(e, eventId);
       throw e;
@@ -705,12 +729,53 @@ export default function Day() {
   const printWeekUrl = `/semaine/${week}/imprimer${personQuery}`;
 
   const eventLabel = (ev: AppEvent) => `${shortEventName(ev, ev.clientId ? clientById.get(ev.clientId) : undefined)} · ${shortDayLabel(ev.date)}`;
-  // Create offers the week's events; edit shows the task's own event, which a task cannot leave.
-  const dialogEvents = taskDialog?.mode === "edit"
-    ? [eventById.get(taskDialog.eventId)].filter((ev): ev is AppEvent => !!ev).map((ev) => ({ eventId: ev.eventId, label: eventLabel(ev) }))
-    : weekEvents.map((ev) => ({ eventId: ev.eventId, label: eventLabel(ev) }));
+  const dialogCandidates = [...weekEvents];
+  if (taskDialog?.mode === "edit" && !dialogCandidates.some((event) => event.eventId === taskDialog.eventId)) {
+    const own = eventById.get(taskDialog.eventId);
+    if (own) dialogCandidates.push(own);
+  }
+  const dialogEvents = dialogCandidates.map((ev) => ({ eventId: ev.eventId, label: eventLabel(ev), recipes: ev.recipes.map((line) => ({ lineId: line.lineId, name: recipeById.get(line.recipeId)?.name ?? line.recipeId })) }));
   const dialogTaskId = taskDialog?.mode === "edit" ? taskDialog.taskId : undefined;
   const dialogEventId = taskDialog?.eventId ?? "";
+
+  const renderItems = (groupItems: DayItem[], byEvent: boolean, assignable: boolean) => {
+    const result: ReactNode[] = [];
+    const rendered = new Set<string>();
+    for (const item of groupItems) {
+      const key = itemKey(item);
+      if (rendered.has(key)) continue;
+      if (item.kind === "recipe") {
+        rendered.add(key);
+        result.push(renderItem(item, secondOf(item, byEvent), assignable));
+        for (const child of groupItems.filter((candidate): candidate is PrepTask => candidate.kind === "task" && candidate.eventId === item.eventId && candidate.recipeLineId === item.lineId)) {
+          rendered.add(itemKey(child));
+          result.push(renderItem(child, secondOf(child, byEvent), assignable));
+        }
+        continue;
+      }
+      if (item.kind === "task" && item.recipeLineId) {
+        const event = eventById.get(item.eventId);
+        const line = event?.recipes.find((line) => line.lineId === item.recipeLineId);
+        const siblings = groupItems.filter((sibling): sibling is PrepTask => sibling.kind === "task" && sibling.eventId === item.eventId && sibling.recipeLineId === item.recipeLineId);
+        if (line) {
+          const root = groupItems.find((candidate): candidate is PrepLine => candidate.kind === "recipe" && candidate.eventId === item.eventId && candidate.lineId === line.lineId);
+          if (root) {
+            rendered.add(itemKey(root));
+            result.push(renderItem(root, secondOf(root, byEvent), assignable));
+          }
+          if (!root) result.push(<li key={`heading:${item.eventId}:${line.lineId}`} className="mt-2 px-2 py-1 font-medium">{recipeById.get(line.recipeId)?.name ?? line.recipeId}<span className="ml-2 text-sm font-normal text-muted-foreground">{line.portions} portions</span></li>);
+          for (const task of siblings) {
+            rendered.add(itemKey(task));
+            result.push(renderItem(task, secondOf(task, byEvent), assignable));
+          }
+          continue;
+        }
+      }
+      rendered.add(key);
+      result.push(renderItem(item, secondOf(item, byEvent), assignable));
+    }
+    return result;
+  };
 
   // Second line of a row: the category in "Événement" mode, the event first elsewhere.
   const secondOf = (item: DayItem, byEvent: boolean): string => {
@@ -1062,7 +1127,7 @@ export default function Day() {
           <>
             {personItems.length > 0 && (
               <ul className="mt-4">
-                {personItems.map((item) => renderItem(item, secondOf(item, false), false))}
+                {renderItems(personItems, false, false)}
               </ul>
             )}
             {serviceEvents.length > 0 && (
@@ -1126,10 +1191,12 @@ export default function Day() {
                   Rien ce jour.
                 </p>
               ) : mode === "recette" && group.key !== TASKS_KEY ? (
-                <RecipeGroupBody group={group} lines={group.lines.filter(isLine)} people={people} ingredientById={ingredientById} prepUrl={prepUrl} from={here} onStatus={(s) => setAllStatus(group.lines, s)} />
+                <RecipeGroupBody group={group} lines={group.lines.filter(isLine)} people={people} ingredientById={ingredientById} prepUrl={prepUrl} from={here} onStatus={(s) => setAllStatus(group.lines, s)}>
+                  <ul>{renderItems(group.lines.filter((item) => item.kind === "task"), false, true)}</ul>
+                </RecipeGroupBody>
               ) : (
                 <ul>
-                  {group.lines.map((item) => renderItem(item, secondOf(item, mode === "evenement"), true))}
+                  {renderItems(group.lines, mode === "evenement", true)}
                 </ul>
               )}
             </section>
@@ -1144,6 +1211,7 @@ export default function Day() {
                 events={weekEvents}
                 clientById={clientById}
                 defaultEventId={defaultEventId}
+                recipeName={(recipeId) => recipeById.get(recipeId)?.name ?? recipeId}
                 onAdd={composerAdd}
                 onClose={() => setComposerOpen(false)}
               />
@@ -1362,7 +1430,7 @@ function TaskRow({ task, people, second, onStatus, onCycle, onAssign, onEdit, on
     { label: "Supprimer", icon: <Trash2 />, variant: "danger", onClick: onDelete },
   ];
   return (
-    <li {...liftHandlers} draggable={draggable || undefined} onDragStart={onNativeDragStart} onDragEnd={onNativeDragEnd} className={`group relative flex min-h-9 touch-pan-y items-center gap-2 rounded px-2 hover:bg-hover touch:min-h-11 ${draggable ? "cursor-grab" : ""} ${isDone ? "text-muted-foreground" : ""} ${lifted ? "opacity-40" : ""}`}>
+    <li {...liftHandlers} draggable={draggable || undefined} onDragStart={onNativeDragStart} onDragEnd={onNativeDragEnd} className={`group relative flex min-h-9 touch-pan-y items-center gap-2 rounded px-2 hover:bg-hover touch:min-h-11 ${task.recipeLineId ? "ml-4 border-l border-divider" : ""} ${draggable ? "cursor-grab" : ""} ${isDone ? "text-muted-foreground" : ""} ${lifted ? "opacity-40" : ""}`}>
       <div className={`no-print ${ABOVE} hidden w-[108px] shrink-0 pointer:block`}>
         <StatusControl value={task.prepStatus} onChange={onStatus} />
       </div>
@@ -1427,6 +1495,7 @@ function GroupAssign({ people, onChange, className }: { people: Person[]; onChan
 }
 
 interface RecipeGroupBodyProps {
+  children?: ReactNode;
   group: Group;
   lines: PrepLine[];
   people: Person[];
@@ -1436,10 +1505,10 @@ interface RecipeGroupBodyProps {
   onStatus: (s: PrepStatus) => void;
 }
 
-function RecipeGroupBody({ group, lines, people, ingredientById, prepUrl, from, onStatus }: RecipeGroupBodyProps) {
-  const merged = mergedStatus(lines);
-  const scaled = group.recipe ? scaledIngredients(group.recipe, lines, ingredientById) : [];
+function RecipeGroupBody({ group, lines, people, ingredientById, prepUrl, from, onStatus, children }: RecipeGroupBodyProps) {
+  const merged = mergedStatus(group.lines);
   const total = group.total ?? lines.reduce((n, l) => n + l.portions, 0);
+  const scaled = group.recipe ? scaledIngredients(group.recipe, [{ portions: total }], ingredientById) : [];
   const isDone = merged === "done";
 
   return (
@@ -1473,6 +1542,7 @@ function RecipeGroupBody({ group, lines, people, ingredientById, prepUrl, from, 
           </li>
         ))}
       </ul>
+      {children}
       {group.recipe && (
         <>
           <div className="no-print">

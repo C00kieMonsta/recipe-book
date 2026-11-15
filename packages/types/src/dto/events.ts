@@ -188,5 +188,12 @@ export type PatchEventLineRequest = z.infer<typeof patchEventLineSchema>;
 export const addEventTaskSchema = eventTaskSchema.omit({ taskId: true }).strict();
 export type AddEventTaskRequest = z.infer<typeof addEventTaskSchema>;
 
-export const patchEventTaskSchema = eventTaskSchema.omit({ taskId: true }).partial().strict();
+export const patchEventTaskSchema = eventTaskSchema.omit({ taskId: true }).partial().extend({
+  recipeLineId: z.string().min(1).nullable().optional(),
+}).strict();
 export type PatchEventTaskRequest = z.infer<typeof patchEventTaskSchema>;
+
+export const transferEventTaskSchema = z.object({
+  targetEventId: z.string().min(1),
+  patch: patchEventTaskSchema,
+}).strict();

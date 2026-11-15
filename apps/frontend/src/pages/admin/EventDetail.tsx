@@ -596,6 +596,7 @@ export default function EventDetail() {
 
   // ── Tasks ─────────────────────────────────────────────────────────────────
   const tasks = tasksOf(event);
+  const unlinkedTasks = tasks.filter((task) => !task.recipeLineId || !event.recipes.some((line) => line.lineId === task.recipeLineId));
   // The seven days ending on the event day, for « Déplacer au… ».
   const moveDays = Array.from({ length: 7 }, (_, i) => addDays(event.date, i - 6));
 
@@ -604,14 +605,15 @@ export default function EventDetail() {
   const openTaskCreate = () =>
     setTaskDialog({ mode: "create", initial: { label: "", date: event.date, eventId: event.eventId, assignedTo: [], notes: "" } });
   const openTaskEdit = (task: EventTask) =>
-    setTaskDialog({ mode: "edit", taskId: task.taskId, initial: { label: task.label, date: task.date, eventId: event.eventId, assignedTo: task.assignedTo ?? [], notes: task.notes ?? "" } });
+    setTaskDialog({ mode: "edit", taskId: task.taskId, initial: { label: task.label, date: task.date, eventId: event.eventId, assignedTo: task.assignedTo ?? [], notes: task.notes ?? "", recipeLineId: task.recipeLineId ?? null } });
 
   const submitTask = async (v: TaskDialogValue) => {
     if (taskDialog?.mode === "edit" && taskDialog.taskId) {
-      await runTask(api.events.tasks.patch(id, taskDialog.taskId, { label: v.label, date: v.date, notes: v.notes, assignedTo: v.assignedTo }), "Tâche enregistrée");
+      await runTask(api.events.tasks.patch(id, taskDialog.taskId, { label: v.label, date: v.date, notes: v.notes, assignedTo: v.assignedTo, recipeLineId: v.recipeLineId }), "Tâche enregistrée");
       return;
     }
     await runTask(api.events.tasks.add(id, {
+      ...(v.recipeLineId ? { recipeLineId: v.recipeLineId } : {}),
       label: v.label,
       date: v.date,
       ...(v.notes ? { notes: v.notes } : {}),
@@ -1113,6 +1115,11 @@ export default function EventDetail() {
             onCancel={() => setNoteLineId(null)}
           />
         )}
+        {tasks.some((task) => task.recipeLineId === line.lineId) && (
+          <div className="ml-4 border-l border-divider pl-2">
+            {tasks.filter((task) => task.recipeLineId === line.lineId).map(renderTask)}
+          </div>
+        )}
       </div>
     );
   };
@@ -1509,13 +1516,13 @@ export default function EventDetail() {
 
       <Section
         title="Tâches"
-        meta={plural(tasks.length, "tâche")}
+        meta={plural(unlinkedTasks.length, "tâche")}
         action={<Button variant="ghost" size="sm" icon={<Plus />} onClick={openTaskCreate}>Tâche</Button>}
       >
-        {tasks.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Aucune tâche. Une tâche est un travail sans recette : cuire les sablés, dégeler le poisson.</p>
+        {unlinkedTasks.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Aucune tâche. Ajoutez une préparation et reliez-la à une recette si nécessaire.</p>
         ) : (
-          <div>{tasks.map(renderTask)}</div>
+          <div>{unlinkedTasks.map(renderTask)}</div>
         )}
       </Section>
 
@@ -1772,7 +1779,7 @@ export default function EventDetail() {
         onClose={() => setTaskDialog(null)}
         mode={taskDialog?.mode ?? "create"}
         initial={taskDialog?.initial ?? { label: "", date: event.date, eventId: event.eventId, assignedTo: [], notes: "" }}
-        events={[]}
+        events={[{ eventId: event.eventId, label: event.name, recipes: event.recipes.map((line) => ({ lineId: line.lineId, name: recipeById.get(line.recipeId)?.name ?? line.recipeId })) }]}
         people={people}
         onSubmit={submitTask}
         onDelete={taskDialog?.mode === "edit" && taskDialog.taskId ? () => deleteTask(taskDialog.taskId as string) : undefined}
@@ -1790,7 +1797,7 @@ export default function EventDetail() {
         }}
         existing={clients}
         onCreated={async (c) => {
-          setClients([...clients, c]);
+          setClients([...clients, c].sort((a, b) => a.name.localeCompare(b.name, "fr", { sensitivity: "base", numeric: true })));
           // The client exists now, so the dialog closes even when linking fails.
           await saveField({ clientId: c.clientId }, "Client créé et lié").catch(() => undefined);
         }}

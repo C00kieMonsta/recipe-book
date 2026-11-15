@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { randomUUID } from "crypto";
-import type { CreateGroceryListRequest, GroceryList, UpdateGroceryListRequest } from "@packages/types";
+import type { CreateGroceryListRequest, GroceryList, GroceryListItem, Ingredient, UpdateGroceryListRequest } from "@packages/types";
 import { DdbService } from "../shared/ddb.service";
 
 @Injectable()
@@ -32,7 +32,7 @@ export class GroceryListsService {
     const list: GroceryList = {
       listId: randomUUID(),
       title: data.title,
-      items: data.items ?? [],
+      items: await this.withIngredientStorage(data.items ?? []),
       ...(data.eventIds && { eventIds: data.eventIds }),
       ...(data.range && { range: data.range }),
       createdAt: now,
@@ -43,9 +43,25 @@ export class GroceryListsService {
   }
 
   async update(listId: string, fields: UpdateGroceryListRequest): Promise<GroceryList> {
-    await this.getOrFail(listId);
+    const previous = await this.getOrFail(listId);
+    if (fields.items) {
+      const old = new Map(previous.items.map((item) => [`${item.ingredientId}:${item.unit}`, item]));
+      for (const item of fields.items) {
+        const before = old.get(`${item.ingredientId}:${item.unit}`);
+        if (before && item.storage !== undefined && item.storage !== before.storage) {
+          const ingredient = await this.ddb.get(this.ddb.tables.ingredients, { ingredientId: item.ingredientId });
+          if (ingredient) await this.ddb.update(this.ddb.tables.ingredients, { ingredientId: item.ingredientId }, { storage: item.storage, updatedAt: new Date().toISOString() });
+        }
+      }
+    }
     await this.ddb.update(this.table, { listId }, { ...fields, updatedAt: new Date().toISOString() });
     return this.getOrFail(listId);
+  }
+
+  private async withIngredientStorage(items: GroceryListItem[]): Promise<GroceryListItem[]> {
+    const ids = [...new Set(items.map((item) => item.ingredientId))];
+    const ingredients = new Map(await Promise.all(ids.map(async (ingredientId) => [ingredientId, await this.ddb.get(this.ddb.tables.ingredients, { ingredientId }) as Ingredient | null] as const)));
+    return items.map((item) => ({ ...item, ...(ingredients.get(item.ingredientId)?.storage ? { storage: ingredients.get(item.ingredientId)!.storage } : {}) }));
   }
 
   async delete(listId: string): Promise<void> {

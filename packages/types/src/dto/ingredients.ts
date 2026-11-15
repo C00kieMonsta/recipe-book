@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { UNITS_PRICE, normalizePriceUnit } from "../entities/ingredient";
+import { INGREDIENT_STORAGE, UNITS_PRICE, normalizePriceUnit } from "../entities/ingredient";
 
 const KNOWN_UNIT_SPELLINGS = new Set(["kg", "kilo", "kilogramme", "kilogram", "€/kilo", "€/kilogramme", "piece", "pièce", "piéce", "pcs", "pc", "€/piece", "€/pieces", "€/pièce", "€/pièces", "€/piéce", "€/piéces", "€/pcs", "€/pc", "l", "litre", "liter", "€/litre", "€/liter", "botte"]);
 const priceUnitSchema = z.preprocess((value) => {
@@ -14,6 +14,7 @@ const priceSchema = z.preprocess((value) => {
 }, z.number().nonnegative());
 
 export const createIngredientRequestSchema = z.object({
+  storage: z.enum(INGREDIENT_STORAGE).optional(),
   name: z.string().min(1).trim(),
   price: priceSchema,
   unit: priceUnitSchema,

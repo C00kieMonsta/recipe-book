@@ -175,7 +175,7 @@ export default function Week() {
   const {
     events, clients, clientsConfigured, settings, entries, ledgerConfigured, groceryLists, people,
     recipeById, clientById, ingredientById, recipes, courses, loading, error,
-    patchLine, patchEvent, addTask, patchTask, removeTask, reload,
+    patchLine, patchEvent, addTask, patchTask, removeTask, reload, replaceEvent,
   } = data;
 
   const selectedClient = searchParams.get("client") ?? "";
@@ -420,7 +420,7 @@ export default function Week() {
       mode: "edit",
       eventId: ev.eventId,
       taskId: task.taskId,
-      initial: { label: task.label, date: task.date, eventId: ev.eventId, assignedTo: task.assignedTo ?? [], notes: task.notes ?? "" },
+      initial: { label: task.label, date: task.date, eventId: ev.eventId, assignedTo: task.assignedTo ?? [], notes: task.notes ?? "", recipeLineId: task.recipeLineId ?? null },
     });
   };
 
@@ -429,16 +429,15 @@ export default function Week() {
     if (!td) return;
     try {
       if (td.mode === "create") {
-        await addTask(value.eventId, { label: value.label, date: value.date, assignedTo: value.assignedTo, ...(value.notes ? { notes: value.notes } : {}) });
+        await addTask(value.eventId, { label: value.label, date: value.date, assignedTo: value.assignedTo, ...(value.recipeLineId ? { recipeLineId: value.recipeLineId } : {}), ...(value.notes ? { notes: value.notes } : {}) });
         toast({ title: "Tâche ajoutée" });
       } else if (value.eventId === td.eventId && td.taskId) {
-        await patchTask(td.eventId, td.taskId, { label: value.label, date: value.date, assignedTo: value.assignedTo, notes: value.notes });
+        await patchTask(td.eventId, td.taskId, { label: value.label, date: value.date, assignedTo: value.assignedTo, notes: value.notes, recipeLineId: value.recipeLineId });
         toast({ title: "Tâche enregistrée" });
       } else if (td.taskId) {
-        // Another event was picked: the task is recreated there with its status and removed from the old one.
-        const old = events.find((e) => e.eventId === td.eventId)?.tasks?.find((t) => t.taskId === td.taskId);
-        await addTask(value.eventId, { label: value.label, date: value.date, assignedTo: value.assignedTo, ...(value.notes ? { notes: value.notes } : {}), ...(old?.prepStatus ? { prepStatus: old.prepStatus } : {}) });
-        await removeTask(td.eventId, td.taskId);
+        const result = await api.events.tasks.transfer(td.eventId, td.taskId, value.eventId, { label: value.label, date: value.date, assignedTo: value.assignedTo, notes: value.notes, recipeLineId: value.recipeLineId });
+        replaceEvent(result.source);
+        replaceEvent(result.target);
         toast({ title: "Tâche enregistrée" });
       }
     } catch (e) {
@@ -466,8 +465,8 @@ export default function Week() {
     finally { setBusy(false); }
   };
 
-  const composerAdd = async (date: string, eventId: string, label: string) => {
-    try { await addTask(eventId, { label, date }); }
+  const composerAdd = async (date: string, eventId: string, label: string, recipeLineId?: string) => {
+    try { await addTask(eventId, { label, date, ...(recipeLineId ? { recipeLineId } : {}) }); }
     catch (e) { conflict(e); throw e; }
   };
 
@@ -614,7 +613,7 @@ export default function Week() {
       if (own) list.push(own);
       list.sort(byDateThenName);
     }
-    return list.map((ev) => ({ eventId: ev.eventId, label: eventLabel(ev) }));
+    return list.map((ev) => ({ eventId: ev.eventId, label: eventLabel(ev), recipes: ev.recipes.map((line) => ({ lineId: line.lineId, name: recipeName(line.recipeId) })) }));
   })();
 
   const rowShared = (stacked: boolean, align: "left" | "right"): RowShared => ({
@@ -788,21 +787,37 @@ export default function Week() {
     </div>
   );
 
-  const lineRows = (ev: AppEvent, lines: EventRecipeLine[], shared: RowShared) =>
-    sortEventLines(hideDone ? lines.filter((l) => lineStatus(l) !== "done") : lines, courses, recipeById).map((line) => (
-      <ItemRow
-        key={line.lineId}
-        shared={shared}
-        dim={isOtherPerson(ev, line)}
-        item={{ kind: "recipe", ev, line, name: recipeName(line.recipeId), href: prepUrl(ev.eventId, line.lineId) }}
-      />
-    ));
 
-  const taskRows = (ev: AppEvent, tasks: EventTask[], shared: RowShared) =>
-    (hideDone ? tasks.filter((t) => t.prepStatus !== "done") : tasks).map((task) => (
-        <ItemRow key={task.taskId} shared={shared} dim={isOtherPerson(ev, task)} item={{ kind: "task", ev, task }} />
-      ),
-    );
+  const planningRows = (ev: AppEvent, lines: EventRecipeLine[], tasks: EventTask[], shared: RowShared) => {
+    const activeTasks = hideDone ? tasks.filter((task) => task.prepStatus !== "done") : tasks;
+    const lineById = new Map(lines.map((line) => [line.lineId, line]));
+    // A preparation scheduled on another day still has a recipe heading there.
+    for (const task of activeTasks) {
+      const line = ev.recipes.find((line) => line.lineId === task.recipeLineId);
+      if (line) lineById.set(line.lineId, line);
+    }
+    const rows = sortEventLines([...lineById.values()], courses, recipeById);
+    const child = (task: EventTask, nested = false) => <ItemRow key={task.taskId} nested={nested} shared={shared} dim={isOtherPerson(ev, task)} item={{ kind: "task", ev, task }} />;
+    return <>
+      {rows.map((line) => {
+        const linked = activeTasks.filter((task) => task.recipeLineId === line.lineId);
+        const headingOnly = !lines.some((scheduled) => scheduled.lineId === line.lineId) || tasksOf(ev).some((task) => task.recipeLineId === line.lineId && task.preparationId);
+        if (hideDone && lineStatus(line) === "done" && !linked.length) return null;
+        return <li key={line.lineId}>
+          <ul>
+            {headingOnly ? (
+              <li className="flex min-h-7 items-center gap-1 rounded text-sm font-medium touch:min-h-11">
+                <Link to={prepUrl(ev.eventId, line.lineId)} state={state} className="min-w-0 flex-1 truncate px-2">{recipeName(line.recipeId)}</Link>
+                <span className="px-1 font-normal text-muted-foreground">{line.portions}</span>
+              </li>
+            ) : <ItemRow shared={shared} dim={isOtherPerson(ev, line)} item={{ kind: "recipe", ev, line, name: recipeName(line.recipeId), href: prepUrl(ev.eventId, line.lineId) }} />}
+            {linked.map((task) => child(task, true))}
+          </ul>
+        </li>;
+      })}
+      {activeTasks.filter((task) => !task.recipeLineId || !lineById.has(task.recipeLineId)).map((task) => child(task))}
+    </>;
+  };
 
   // Navigation and strip, shared with the day page.
   const bar = (
@@ -968,8 +983,7 @@ export default function Week() {
                         {outsideRows(ev)}
                         {view === "lines" && (
                           <ul className="mt-1">
-                            {lineRows(ev, ownDayLines(ev), shared)}
-                            {taskRows(ev, tasksOn(ev, day.date), shared)}
+                            {planningRows(ev, ownDayLines(ev), tasksOn(ev, day.date), shared)}
                           </ul>
                         )}
                       </div>
@@ -983,8 +997,7 @@ export default function Week() {
                         {movedInHeader(m, false)}
                         {view === "lines" && (
                           <ul>
-                            {lineRows(m.event, m.lines, shared)}
-                            {taskRows(m.event, m.tasks, shared)}
+                            {planningRows(m.event, m.lines, m.tasks, shared)}
                           </ul>
                         )}
                       </div>
@@ -997,7 +1010,8 @@ export default function Week() {
                       events={weekEventsSorted}
                       clientById={clientById}
                       defaultEventId={taskEventId}
-                      onAdd={(eventId, label) => composerAdd(day.date, eventId, label)}
+                      recipeName={recipeName}
+                      onAdd={(eventId, label, recipeLineId) => composerAdd(day.date, eventId, label, recipeLineId)}
                       onClose={() => setComposerDay(null)}
                     />
                   ) : (
@@ -1065,8 +1079,7 @@ export default function Week() {
                       {!collapsed && outsideRows(ev)}
                       {!collapsed && (
                         <ul className="mt-1">
-                          {lineRows(ev, ownDayLines(ev), shared)}
-                          {taskRows(ev, tasksOn(ev, day.date), shared)}
+                          {planningRows(ev, ownDayLines(ev), tasksOn(ev, day.date), shared)}
                         </ul>
                       )}
                     </div>
@@ -1079,8 +1092,7 @@ export default function Week() {
                     <div key={m.event.eventId} className="mt-1">
                       {movedInHeader(m, true)}
                       <ul>
-                        {lineRows(m.event, m.lines, shared)}
-                        {taskRows(m.event, m.tasks, shared)}
+                        {planningRows(m.event, m.lines, m.tasks, shared)}
                       </ul>
                     </div>
                   );
@@ -1231,7 +1243,7 @@ function guardLift(h: LongPressDragHandlers): LongPressDragHandlers {
 }
 
 // One line or task row of the week; `stacked` is the phone and tablet shape.
-function ItemRow({ item, shared, dim }: { item: RowItem; shared: RowShared; dim: boolean;
+function ItemRow({ item, shared, dim, nested = false }: { item: RowItem; shared: RowShared; dim: boolean; nested?: boolean;
 }) {
   const { stacked, people, canAssign, canDrag, days, align, state, drag, lift, moveRequest, clearMoveRequest } = shared;
   const rowRef = useRef<HTMLLIElement>(null);
@@ -1309,7 +1321,7 @@ function ItemRow({ item, shared, dim }: { item: RowItem; shared: RowShared; dim:
         draggable={canDrag || undefined}
         onDragStart={canDrag ? (e) => { e.dataTransfer.setData("text/plain", label); e.dataTransfer.effectAllowed = "move"; shared.setDrag(dragItem); } : undefined}
         onDragEnd={canDrag ? () => shared.setDrag(null) : undefined}
-        className={cn("relative flex min-h-11 touch-pan-y items-center", canDrag && "cursor-grab", (dim || lifted || dragging) && "opacity-40")}
+        className={cn("relative flex min-h-11 touch-pan-y items-center", nested && "ml-4 border-l border-divider pl-1", canDrag && "cursor-grab", (dim || lifted || dragging) && "opacity-40")}
       >
         <StatusDot value={status} onCycle={cycle} />
         {item.kind === "recipe" ? (
@@ -1340,7 +1352,7 @@ function ItemRow({ item, shared, dim }: { item: RowItem; shared: RowShared; dim:
       draggable={canDrag || undefined}
       onDragStart={canDrag ? (e) => { e.dataTransfer.setData("text/plain", label); e.dataTransfer.effectAllowed = "move"; shared.setDrag(dragItem); } : undefined}
       onDragEnd={canDrag ? () => shared.setDrag(null) : undefined}
-      className={cn(rowClass, canDrag && (dragging ? "cursor-grabbing" : "cursor-grab"), (dim || dragging || lifted) && "opacity-40")}
+      className={cn(rowClass, nested && "ml-3 border-l border-divider pl-1", canDrag && (dragging ? "cursor-grabbing" : "cursor-grab"), (dim || dragging || lifted) && "opacity-40")}
     >
       {canDrag && (
         <span

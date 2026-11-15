@@ -47,6 +47,7 @@ export interface Recipe {
   // Legacy; read by recipeCategoryOf when category is absent, never written again.
   defaultCourse?: string;
   description?: string;
+  reheatingInstructions?: string;
   techniques: string[];
   preparations?: RecipePreparation[];
   ingredients: RecipeIngredient[];

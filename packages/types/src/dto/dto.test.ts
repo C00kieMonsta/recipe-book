@@ -1360,3 +1360,14 @@ describe("cost snapshot", () => {
     );
   });
 });
+
+
+describe("recipe reheating instructions", () => {
+  it("keeps free text on creation and allows clearing it without changing other recipe fields", () => {
+    const recipe = createRecipeRequestSchema.parse({ name: "Tarte", reheatingInstructions: "  Four à 160 °C\n12 minutes, à couvert.  " });
+    expect(recipe.reheatingInstructions).toBe("Four à 160 °C\n12 minutes, à couvert.");
+    expect(updateRecipeRequestSchema.parse({ reheatingInstructions: "" })).toEqual({ reheatingInstructions: "" });
+    expect(updateRecipeRequestSchema.parse({})).not.toHaveProperty("reheatingInstructions");
+    expect(updateRecipeRequestSchema.safeParse({ reheatingInstructions: "x".repeat(5001) }).success).toBe(false);
+  });
+});

@@ -32,7 +32,14 @@ export function normalizePrice(value: unknown): number {
   return Number.isFinite(n) && n >= 0 ? n : 0;
 }
 
+export const INGREDIENT_STORAGE = ["fresh", "dry", "unclassified"] as const;
+export type IngredientStorage = (typeof INGREDIENT_STORAGE)[number];
+export const INGREDIENT_STORAGE_LABELS: Record<IngredientStorage, string> = {
+  fresh: "Produits frais", dry: "Produits secs", unclassified: "À classer",
+};
+
 export interface Ingredient {
+  storage?: IngredientStorage;
   ingredientId: string;
   name: string;
   nameLower: string;

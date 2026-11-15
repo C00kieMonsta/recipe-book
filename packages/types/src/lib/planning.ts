@@ -349,6 +349,9 @@ export interface PrepLine {
 }
 
 export interface PrepTask {
+  recipeLineId?: string;
+  recipeId?: string;
+  preparationId?: string;
   scheduledStart?: string;
   scheduledEnd?: string;
   kind: "task";
@@ -424,6 +427,9 @@ function toPrepTask(event: AppEvent, task: EventTask, clientById: ClientLookup):
     clientName: clientNameOf(event, clientById),
     prestationType: event.prestationType,
     taskId: task.taskId,
+    recipeLineId: task.recipeLineId,
+    recipeId: task.recipeId,
+    preparationId: task.preparationId,
     label: task.label,
     prepStatus: task.prepStatus ?? "todo",
     date: task.date,

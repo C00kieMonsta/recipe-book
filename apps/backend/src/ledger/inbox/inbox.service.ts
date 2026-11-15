@@ -363,7 +363,8 @@ export class InboxService {
       return await this.clientFactory();
     } catch (err) {
       if (err instanceof OpenAiNotConfiguredError) throw new ServiceUnavailableException(ASSISTANT_DISABLED);
-      throw err;
+      console.error(JSON.stringify({ action: "inbox:client_failed", error: err instanceof Error ? err.message : String(err) }));
+      throw new ServiceUnavailableException({ code: "ASSISTANT_CONFIGURATION", message: "La clé de lecture des factures est inaccessible. Consultez Paramètres › Journaux." });
     }
   }
 

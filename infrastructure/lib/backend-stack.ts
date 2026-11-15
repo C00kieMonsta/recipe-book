@@ -52,6 +52,12 @@ export class BackendStack extends cdk.Stack {
       resources: ["*"],
     }));
 
+    // S3 returns 403 for missing cache/child objects without ListBucket.
+    role.addToPrincipalPolicy(new iam.PolicyStatement({
+      actions: ["s3:ListBucket"],
+      resources: [`arn:${cdk.Aws.PARTITION}:s3:::la-table-amelie-uploads-${props.stage === "production" ? "prod" : props.stage}`],
+    }));
+
     const keyPairName = process.env.EC2_KEY_PAIR || `ta-${props.stage}`;
 
     const userData = ec2.UserData.forLinux();

@@ -137,6 +137,13 @@ export default function RecipeReader({
         )}
       </section>
 
+      {recipe.reheatingInstructions && (
+        <section className="mt-block">
+          <h2 className="text-h3">Instructions de réchauffage</h2>
+          <p className={`mt-3 whitespace-pre-wrap ${textSize}`}>{recipe.reheatingInstructions}</p>
+        </section>
+      )}
+
       {extra}
 
       {showCost && (

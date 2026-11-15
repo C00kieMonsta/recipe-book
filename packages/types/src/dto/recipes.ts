@@ -81,6 +81,7 @@ export const createRecipeRequestSchema = z.object({
   portionWeight: z.number().nonnegative().default(150),
   defaultCourse: z.string().trim().optional(),
   description: z.string().trim().optional(),
+  reheatingInstructions: z.string().trim().max(5000).optional(),
   techniques: z.array(z.string()).default([]),
   preparations: preparationsSchema.default([]),
   ingredients: z.array(recipeIngredientSchema).default([]),

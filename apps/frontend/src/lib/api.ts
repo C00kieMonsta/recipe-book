@@ -55,6 +55,8 @@ export const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:3001/a
 const HEALTH_URL = `${API_BASE.replace(/\/$/, "")}/health`;
 const TOKEN_KEY = "admin_token";
 
+export interface BackendLogEntry { timestamp: string; level: "info" | "warn" | "error"; message: string; requestId?: string }
+
 export class ApiError extends Error {
   status: number;
   body: unknown;
@@ -99,7 +101,11 @@ async function parseResponse<T>(res: Response): Promise<T> {
   } catch {
     data = null;
   }
-  if (!res.ok) throw new ApiError(apiErrorMessage(res.status, data), res.status, data);
+  if (!res.ok) {
+    const requestId = data && typeof data === "object" && "requestId" in data ? String(data.requestId) : res.headers.get("X-Request-Id");
+    const message = apiErrorMessage(res.status, data);
+    throw new ApiError(requestId && res.status >= 500 && !message.includes(requestId) ? `${message} Référence : ${requestId}` : message, res.status, data);
+  }
   return data as T;
 }
 
@@ -257,6 +263,13 @@ function importQuery(options?: Partial<ImportIngredientsOptions>): string {
 
 // ── API ─────────────────────────────────────────────────────────────────────
 export const api = {
+  backendLogs: (options: { level?: string; q?: string; limit?: number }) => {
+    const query = new URLSearchParams();
+    if (options.level) query.set("level", options.level);
+    if (options.q) query.set("q", options.q);
+    if (options.limit) query.set("limit", String(options.limit));
+    return request<{ entries: BackendLogEntry[]; persistenceError?: string }>(`/admin/settings/logs?${query}`);
+  },
   planning: {
     preview: (options: ScheduleOptions) =>
       request<ProductionSchedule & { fingerprint: string }>(
@@ -342,6 +355,7 @@ export const api = {
       remove: withInvalidate(["events"], (id: string, lineId: string) => request<AppEvent>(`/admin/events/${id}/lines/${lineId}`, { method: "DELETE" })),
     },
     tasks: {
+      transfer: (id: string, taskId: string, targetEventId: string, patch: PatchEventTaskRequest) => request<{ source: AppEvent; target: AppEvent }>(`/admin/events/${id}/tasks/${taskId}/transfer`, json("POST", { targetEventId, patch })).then((result) => { invalidate("events"); return result; }),
       add: withInvalidate(["events"], (id: string, task: AddEventTaskRequest) => request<AppEvent>(`/admin/events/${id}/tasks`, json("POST", task))),
       patch: withInvalidate(["events"], (id: string, taskId: string, patch: PatchEventTaskRequest) => request<AppEvent>(`/admin/events/${id}/tasks/${taskId}`, json("PATCH", patch))),
       remove: withInvalidate(["events"], (id: string, taskId: string) => request<AppEvent>(`/admin/events/${id}/tasks/${taskId}`, { method: "DELETE" })),

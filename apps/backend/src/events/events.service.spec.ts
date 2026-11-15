@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, NotFoundException } from "@nestjs/common";
 import type { AppEvent, Recipe } from "@packages/types";
+import { TransactWriteCommandInput } from "@aws-sdk/lib-dynamodb";
 import { DdbService, UpdateOptions } from "../shared/ddb.service";
 import type { S3Service } from "../shared/s3.service";
 import type { RecipesService } from "../recipes/recipes.service";
@@ -58,6 +59,22 @@ class FakeDdb {
 
   async delete(table: string, key: Record<string, string>) {
     this.rows(table).delete(Object.values(key)[0]);
+  }
+
+  transactionFailure?: Error;
+  async transactWrite(items: NonNullable<TransactWriteCommandInput["TransactItems"]>) {
+    if (this.transactionFailure) throw this.transactionFailure;
+    for (const item of items) {
+      const update = item.Update!;
+      const row = this.rows(update.TableName!).get(update.Key!.eventId as string)!;
+      if (row.updatedAt !== update.ExpressionAttributeValues![":expected"]) throw new Error("stale");
+    }
+    for (const item of items) {
+      const update = item.Update!;
+      const row = this.rows(update.TableName!).get(update.Key!.eventId as string)!;
+      row.tasks = clone(update.ExpressionAttributeValues![":tasks"]);
+      row.updatedAt = update.ExpressionAttributeValues![":next"];
+    }
   }
 
   async batchWrite(table: string, items: Item[]) {
@@ -557,6 +574,32 @@ describe("EventsService", () => {
       expect(duplicate.tasks?.filter((entry) => entry.preparationId === "pate")).toHaveLength(1);
       const moved = await service.patchTask("e1", duplicate.tasks!.find((entry) => entry.preparationId === "pate")!.taskId, { date: "2026-05-29" });
       expect(moved.tasks?.find((entry) => entry.preparationId === "pate")).toMatchObject({ date: "2026-05-29", recipeLineId: "a", preparationId: "pate" });
+    });
+
+    it("links an existing task to a recipe and can clear the link", async () => {
+      const linked = await service.patchTask("e1", "t2", { recipeLineId: "a" });
+      expect(linked.tasks?.find((task) => task.taskId === "t2")).toMatchObject({ recipeLineId: "a", recipeId: "r1" });
+      const cleared = await service.patchTask("e1", "t2", { recipeLineId: null });
+      expect(cleared.tasks?.find((task) => task.taskId === "t2")).not.toHaveProperty("recipeId");
+      expect(cleared.tasks?.find((task) => task.taskId === "t2")).not.toHaveProperty("recipeLineId");
+      await expect(service.addTask("e1", { label: "Invalid", date: "2026-06-01", recipeLineId: "unknown" })).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it("transfers across days atomically, preserving the task ID and status, and retries safely", async () => {
+      await ddb.put("events", baseEvent({ eventId: "e2", date: "2026-06-05", recipes: [{ lineId: "b", recipeId: "r2", portions: 2 }] }));
+      const result = await service.transferTask("e1", "t1", "e2", { label: "Préparer la pâte", date: "2026-05-30", recipeLineId: "b" });
+      expect(result.source.tasks?.some((task) => task.taskId === "t1")).toBe(false);
+      expect(result.target.tasks).toEqual([expect.objectContaining({ taskId: "t1", prepStatus: "done", date: "2026-05-30", recipeLineId: "b", recipeId: "r2" })]);
+      const retry = await service.transferTask("e1", "t1", "e2", { date: "2026-05-30", recipeLineId: "b" });
+      expect(retry.target.tasks).toHaveLength(1);
+    });
+
+    it("leaves both events untouched if the transfer transaction fails", async () => {
+      await ddb.put("events", baseEvent({ eventId: "e2" }));
+      ddb.transactionFailure = new Error("database unavailable");
+      await expect(service.transferTask("e1", "t1", "e2", {})).rejects.toThrow("database unavailable");
+      expect((await service.getOrFail("e1")).tasks?.some((task) => task.taskId === "t1")).toBe(true);
+      expect((await service.getOrFail("e2")).tasks).toEqual([]);
     });
 
     it("patchTask merges the patch and keeps the other fields", async () => {

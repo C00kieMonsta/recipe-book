@@ -5,7 +5,7 @@ import Dialog from "@/components/ui/Dialog";
 import FieldLabel from "@/components/ui/FieldLabel";
 import { PersonChip } from "./PersonChips";
 
-export interface TaskDialogValue { label: string; date: string; eventId: string; assignedTo: string[]; notes: string }
+export interface TaskDialogValue { label: string; date: string; eventId: string; assignedTo: string[]; notes: string; recipeLineId?: string | null }
 
 export interface TaskDialogProps {
   open: boolean;
@@ -13,7 +13,7 @@ export interface TaskDialogProps {
   mode: "create" | "edit";
   initial: TaskDialogValue;
   // Candidate events, label "Mariage Dupont · sam. 17"; empty hides the field (event page).
-  events: { eventId: string; label: string }[];
+  events: { eventId: string; label: string; recipes?: { lineId: string; name: string }[] }[];
   people: Person[];
   // The dialog closes when the promise resolves and stays open when it rejects.
   onSubmit: (value: TaskDialogValue) => Promise<void>;
@@ -34,6 +34,7 @@ function TaskForm({ onClose, mode, initial, events, people, onSubmit, onDelete }
   const [label, setLabel] = useState(initial.label);
   const [date, setDate] = useState(initial.date);
   const [eventId, setEventId] = useState(() => (events.some((ev) => ev.eventId === initial.eventId) || events.length === 0 ? initial.eventId : events[0].eventId));
+  const [recipeLineId, setRecipeLineId] = useState(initial.recipeLineId ?? "");
   const [assignedTo, setAssignedTo] = useState<string[]>(initial.assignedTo);
   const [notes, setNotes] = useState(initial.notes);
   const [busy, setBusy] = useState(false);
@@ -51,7 +52,7 @@ function TaskForm({ onClose, mode, initial, events, people, onSubmit, onDelete }
     if (!canSubmit) return;
     setBusy(true);
     try {
-      await onSubmit({ label: trimmed, date, eventId, assignedTo, notes: notes.trim() });
+      await onSubmit({ label: trimmed, date, eventId, assignedTo, notes: notes.trim(), recipeLineId: recipeLineId || null });
       onClose();
     } catch {
       setBusy(false);
@@ -107,6 +108,7 @@ function TaskForm({ onClose, mode, initial, events, people, onSubmit, onDelete }
             <input
               ref={labelInput}
               id="task-label"
+              maxLength={120}
               className="input-field"
               autoFocus
               placeholder="Cuire les sablés"
@@ -122,13 +124,20 @@ function TaskForm({ onClose, mode, initial, events, people, onSubmit, onDelete }
           {events.length > 0 && (
             <div>
               <FieldLabel htmlFor="task-event">Pour quel événement</FieldLabel>
-              <select id="task-event" className="input-field" value={eventId} onChange={(e) => setEventId(e.target.value)}>
+              <select id="task-event" className="input-field" value={eventId} onChange={(e) => { setEventId(e.target.value); setRecipeLineId(""); }}>
                 {events.map((ev) => (
                   <option key={ev.eventId} value={ev.eventId}>{ev.label}</option>
                 ))}
               </select>
             </div>
           )}
+          <div>
+            <FieldLabel htmlFor="task-recipe">Recette liée</FieldLabel>
+            <select id="task-recipe" className="input-field" value={recipeLineId} onChange={(e) => setRecipeLineId(e.target.value)}>
+              <option value="">Aucune recette</option>
+              {(events.find((event) => event.eventId === eventId)?.recipes ?? []).map((recipe) => <option key={recipe.lineId} value={recipe.lineId}>{recipe.name}</option>)}
+            </select>
+          </div>
           {active.length > 0 && (
             <div>
               <FieldLabel>Qui</FieldLabel>
@@ -154,7 +163,7 @@ function TaskForm({ onClose, mode, initial, events, people, onSubmit, onDelete }
           )}
           <div>
             <FieldLabel htmlFor="task-notes">Note</FieldLabel>
-            <textarea id="task-notes" className="input-field" value={notes} onChange={(e) => setNotes(e.target.value)} />
+            <textarea id="task-notes" maxLength={500} className="input-field" value={notes} onChange={(e) => setNotes(e.target.value)} />
           </div>
           <p className="text-caption text-muted-foreground">Une tâche ne compte ni dans le coût ni dans les courses.</p>
         </form>

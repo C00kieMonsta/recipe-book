@@ -22,6 +22,7 @@ interface FormState {
   portions: number;
   portionWeight: number;
   description: string;
+  reheatingInstructions: string;
   techniques: string[];
   preparations: RecipePreparation[];
   ingredients: RecipeIngredient[];
@@ -47,7 +48,7 @@ export default function RecipeEditor() {
   const [supplierNames, setSupplierNames] = useState(() => DEFAULT_SUPPLIERS.map((s) => s.name));
 
   const [form, setForm] = useState<FormState>({
-    name: "", category: DEFAULT_COURSES[0], portions: 1, portionWeight: 150, description: "",
+    name: "", category: DEFAULT_COURSES[0], portions: 1, portionWeight: 150, description: "", reheatingInstructions: "",
     techniques: [""], preparations: [], ingredients: [], photos: [], pricing: DEFAULT_PRICING,
   });
   const ingredientsBody = useRef<HTMLTableSectionElement>(null);
@@ -77,7 +78,7 @@ export default function RecipeEditor() {
           const recipe = await api.recipes.get(id);
           setForm({
             name: recipe.name, category: recipeCategoryOf(recipe), portions: recipe.portions,
-            portionWeight: recipe.portionWeight, description: recipe.description || "",
+            portionWeight: recipe.portionWeight, description: recipe.description || "", reheatingInstructions: recipe.reheatingInstructions || "",
             techniques: recipe.techniques.length ? recipe.techniques : [""],
             preparations: recipe.preparations ?? [],
             ingredients: recipe.ingredients, photos: recipe.photos || [],
@@ -178,7 +179,7 @@ export default function RecipeEditor() {
     try {
       const data = {
         name: form.name, category: form.category, type: form.category, portions: form.portions,
-        portionWeight: form.portionWeight, description: form.description,
+        portionWeight: form.portionWeight, description: form.description, reheatingInstructions: form.reheatingInstructions,
         techniques: form.techniques.filter(Boolean),
         preparations: form.preparations.filter((p) => p.name.trim()).map((p) => ({ ...p, name: p.name.trim() })),
         ingredients: form.ingredients.filter((ri) => ri.ingredientId), photos: form.photos, pricing: form.pricing,
@@ -236,6 +237,8 @@ export default function RecipeEditor() {
           Description
         </FieldLabel>
         <textarea id="recipe-description" className="input-field" value={form.description} onChange={(e) => update("description", e.target.value)} />
+        <FieldLabel htmlFor="recipe-reheating" className="mt-3">Instructions de réchauffage</FieldLabel>
+        <textarea id="recipe-reheating" className="input-field" rows={3} maxLength={5000} value={form.reheatingInstructions} onChange={(e) => update("reheatingInstructions", e.target.value)} placeholder="Température, durée, mode de réchauffage…" />
         <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div>
             <FieldLabel htmlFor="recipe-category">Catégorie</FieldLabel>

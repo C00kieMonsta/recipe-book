@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Trash2 } from "lucide-react";
 import type { Ingredient } from "@packages/types";
-import { UNITS_PRICE, normalizeIngredientName } from "@packages/types";
+import { INGREDIENT_STORAGE, INGREDIENT_STORAGE_LABELS, UNITS_PRICE, normalizeIngredientName } from "@packages/types";
 import NumericInput from "./NumericInput";
 import SearchSelect from "./SearchSelect";
 import FieldLabel from "./FieldLabel";
@@ -100,6 +100,11 @@ export default function IngredientFormModal({ ingredient, supplierNames, onSave,
           u("supplier", name);
         }}
       />
+
+      <FieldLabel htmlFor="ingredient-storage" className="mt-3">Rayon</FieldLabel>
+      <select id="ingredient-storage" className="input-field" value={form.storage ?? "unclassified"} onChange={(e) => u("storage", e.target.value)}>
+        {INGREDIENT_STORAGE.map((storage) => <option key={storage} value={storage}>{INGREDIENT_STORAGE_LABELS[storage]}</option>)}
+      </select>
 
       <FieldLabel htmlFor="ingredient-comment" className="mt-3">Commentaire</FieldLabel>
       <textarea id="ingredient-comment" className="input-field" value={form.comment || ""} onChange={(e) => u("comment", e.target.value)} />

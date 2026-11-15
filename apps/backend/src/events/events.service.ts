@@ -250,6 +250,7 @@ export class EventsService {
 
   async addTask(eventId: string, task: AddEventTaskRequest): Promise<AppEvent> {
     return this.withFreshEvent(eventId, async (stored) => {
+      task = this.linkTask(stored, task);
       const tasks = tasksOf(stored);
       if (task.recipeLineId && task.preparationId && tasks.some((current) => current.recipeLineId === task.recipeLineId && current.preparationId === task.preparationId)) return stored;
       return this.writeFields(stored, { tasks: [...tasks, { ...task, taskId: randomUUID() }] });
@@ -263,7 +264,7 @@ export class EventsService {
       if (index === -1) throw new NotFoundException("Task not found");
       const next = tasks.map((t, i) => {
         if (i !== index) return t;
-        const updated = { ...t, ...definedEntries(patch) };
+        const updated = this.linkTask(stored, { ...t, ...definedEntries(patch) });
         if (patch.date && patch.date !== t.date) {
           delete updated.scheduledStart;
           delete updated.scheduledEnd;
@@ -272,6 +273,61 @@ export class EventsService {
       });
       return this.writeFields(stored, { tasks: next });
     });
+  }
+
+  private linkTask<T extends Omit<EventTask, "taskId" | "recipeLineId"> & { taskId?: string; recipeLineId?: string | null }>(event: AppEvent, task: T): T & { recipeLineId?: string } {
+    const linked = { ...task } as T & { recipeLineId?: string };
+    if (task.recipeLineId === null) delete linked.recipeLineId;
+    if (!task.recipeLineId) {
+      delete linked.recipeId;
+      delete linked.preparationId;
+      return linked;
+    }
+    const line = event.recipes.find((line) => line.lineId === task.recipeLineId);
+    if (!line) throw new BadRequestException("Cette recette n’appartient pas à l’événement choisi.");
+    linked.recipeId = line.recipeId;
+    const previous = event.tasks?.find((current) => current.taskId === task.taskId);
+    if (previous && previous.recipeLineId !== task.recipeLineId) delete linked.preparationId;
+    return linked;
+  }
+
+  // Move both task arrays in one transaction. A retry after a lost response finds the same task ID.
+  async transferTask(eventId: string, taskId: string, targetEventId: string, patch: PatchEventTaskRequest): Promise<{ source: AppEvent; target: AppEvent }> {
+    if (eventId === targetEventId) {
+      const event = await this.patchTask(eventId, taskId, patch);
+      return { source: event, target: event };
+    }
+    for (let attempt = 0; ; attempt++) {
+      const [source, target] = await Promise.all([this.getOrFail(eventId), this.getOrFail(targetEventId)]);
+      const task = tasksOf(source).find((item) => item.taskId === taskId);
+      if (!task) {
+        if (tasksOf(target).some((item) => item.taskId === taskId)) return { source, target };
+        throw new NotFoundException("Task not found");
+      }
+      const moved = this.linkTask(target, { ...task, ...definedEntries(patch), recipeLineId: patch.recipeLineId ?? null, preparationId: undefined });
+      delete moved.scheduledStart;
+      delete moved.scheduledEnd;
+      const sourceTasks = tasksOf(source).filter((item) => item.taskId !== taskId);
+      const targetTasks = [...tasksOf(target).filter((item) => item.taskId !== taskId), moved];
+      const update = (event: AppEvent, tasks: EventTask[]) => {
+        const guard = this.guardFor(event);
+        return { Update: { TableName: this.table, Key: { eventId: event.eventId },
+          UpdateExpression: "SET #tasks = :tasks, #ua = :next",
+          ConditionExpression: `attribute_exists(eventId) AND (${guard.condition})`,
+          ExpressionAttributeNames: { ...guard.names, "#tasks": "tasks" },
+          ExpressionAttributeValues: { ...guard.values, ":tasks": tasks, ":next": nextStamp(event.updatedAt) },
+        } };
+      };
+      try {
+        await this.ddb.transactWrite([update(source, sourceTasks), update(target, targetTasks)]);
+        const [updatedSource, updatedTarget] = await Promise.all([this.getOrFail(eventId), this.getOrFail(targetEventId)]);
+        return { source: updatedSource, target: updatedTarget };
+      } catch (error) {
+        const conflict = error as { name?: string; CancellationReasons?: { Code?: string }[] };
+        if (conflict.name !== "TransactionCanceledException" || !conflict.CancellationReasons?.some((reason) => reason.Code === "ConditionalCheckFailed")) throw error;
+        if (attempt >= 4) throw new ConflictException("L’événement a été modifié. Réessayez.");
+      }
+    }
   }
 
   async removeTask(eventId: string, taskId: string): Promise<AppEvent> {

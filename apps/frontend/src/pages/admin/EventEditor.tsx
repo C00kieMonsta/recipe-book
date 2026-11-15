@@ -179,7 +179,7 @@ export default function EventEditor() {
         ]);
         setAllRecipes(recs);
         setAllIngredients(ings);
-        setClients(cls);
+        setClients([...cls].sort((a, b) => a.name.localeCompare(b.name, "fr", { sensitivity: "base", numeric: true })));
         setSettings(st);
         const types = st.prestationTypes?.length ? st.prestationTypes : DEFAULT_PRESTATION_TYPES;
         if (!isNew && id) {

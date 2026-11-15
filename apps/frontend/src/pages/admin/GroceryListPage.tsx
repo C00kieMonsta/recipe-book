@@ -172,6 +172,18 @@ export default function GroceryListPage() {
     setItems(next);
   };
 
+  const changeStorage = async (idx: number, storage: NonNullable<Ingredient["storage"]>) => {
+    const item = items[idx];
+    try {
+      const updated = await api.ingredients.update(item.ingredientId, { storage });
+      setAllIngredients((previous) => previous.map((ingredient) => ingredient.ingredientId === updated.ingredientId ? updated : ingredient));
+      dirtyRef.current = true;
+      setItems((previous) => previous.map((row) => row.ingredientId === item.ingredientId ? { ...row, storage } : row));
+    } catch (error) {
+      toast({ title: error instanceof Error ? error.message : "Le rayon n’a pas pu être enregistré", variant: "destructive" });
+    }
+  };
+
   const removeItem = (idx: number) => {
     dirtyRef.current = true;
     setItems(items.filter((_, i) => i !== idx));
@@ -207,7 +219,7 @@ export default function GroceryListPage() {
       supplier: ing.supplier || "Autre",
       pricePerUnit: ing.price,
       priceUnit: ing.unit,
-      storage: defaultGroceryStorage(ing.name),
+      storage: ing.storage ?? defaultGroceryStorage(ing.name),
       checked: false,
     }]);
   };
@@ -511,9 +523,9 @@ export default function GroceryListPage() {
                         { kind: "check", label: "Quantité et stock", checked: open, onClick: () => toggleRow(key) },
                         { kind: "separator" },
                         { kind: "section", label: "Rayon" },
-                        { kind: "check", label: "Produits frais", checked: storageOf(g) === "fresh", onClick: () => patchItem(gIdx, { storage: "fresh" }) },
-                        { kind: "check", label: "Produits secs", checked: storageOf(g) === "dry", onClick: () => patchItem(gIdx, { storage: "dry" }) },
-                        { kind: "check", label: "À classer", checked: storageOf(g) === "unclassified", onClick: () => patchItem(gIdx, { storage: "unclassified" }) },
+                        { kind: "check", label: "Produits frais", checked: storageOf(g) === "fresh", onClick: () => void changeStorage(gIdx, "fresh") },
+                        { kind: "check", label: "Produits secs", checked: storageOf(g) === "dry", onClick: () => void changeStorage(gIdx, "dry") },
+                        { kind: "check", label: "À classer", checked: storageOf(g) === "unclassified", onClick: () => void changeStorage(gIdx, "unclassified") },
                         { kind: "separator" },
                         { kind: "section", label: "Déplacer vers" },
                         ...moveTargets.map((s) => ({ kind: "check" as const, label: s, checked: s === g.supplier, onClick: () => { if (s !== g.supplier) patchItem(gIdx, { supplier: s }); } })),
@@ -537,7 +549,7 @@ export default function GroceryListPage() {
                       </label>
                       <label className="flex items-center gap-2 text-sm text-muted-foreground">
                         Rayon
-                        <SelectPill value={storageOf(g)} options={[{ value: "fresh", label: "Frais" }, { value: "dry", label: "Sec" }, { value: "unclassified", label: "À classer" }]} onChange={(v) => patchItem(gIdx, { storage: v as "fresh" | "dry" | "unclassified" })} colour="gray" aria-label={`Rayon de ${g.name}`} />
+                        <SelectPill value={storageOf(g)} options={[{ value: "fresh", label: "Frais" }, { value: "dry", label: "Sec" }, { value: "unclassified", label: "À classer" }]} onChange={(v) => void changeStorage(gIdx, v as NonNullable<Ingredient["storage"]>)} colour="gray" aria-label={`Rayon de ${g.name}`} />
                       </label>
                       <span className="text-sm text-muted-foreground tabular-nums">{fmt(g.pricePerUnit)} {g.priceUnit}</span>
                       <IconButton size="sm" aria-label="Fermer" onClick={() => toggleRow(key)} icon={<X />} className="ml-auto" />

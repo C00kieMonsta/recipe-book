@@ -2,7 +2,7 @@ import { Fragment, useState, useEffect, useMemo, useRef } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Search, Plus, Upload, Check, FileSpreadsheet, Copy, ArrowUpDown, X, RefreshCw } from "lucide-react";
 import type { Ingredient, Recipe } from "@packages/types";
-import { DEFAULT_SUPPLIERS, dayMonthLabel, normalizeIngredientName, todayYmd } from "@packages/types";
+import { INGREDIENT_STORAGE, INGREDIENT_STORAGE_LABELS, DEFAULT_SUPPLIERS, dayMonthLabel, normalizeIngredientName, todayYmd } from "@packages/types";
 import { api, ApiError, type ImportIngredientsResponse } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
 import { useAssistantApplied } from "@/hooks/use-assistant-applied";
@@ -80,6 +80,7 @@ export default function Ingredients() {
   const [search, setSearch] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [view, setView] = useState<View>("all");
+  const [filterStorage, setFilterStorage] = useState("");
   const [filterSupplier, setFilterSupplier] = useState("");
   const [noPrice, setNoPrice] = useState<string[]>([]);
   const [sortBy, setSortBy] = useState<SortKey>("name");
@@ -117,6 +118,7 @@ export default function Ingredients() {
     let arr = [...ingredients];
     if (search) arr = arr.filter((i) => i.name.toLowerCase().includes(search.toLowerCase()));
     if (filterSupplier) arr = arr.filter((i) => i.supplier === filterSupplier);
+    if (filterStorage) arr = arr.filter((i) => (i.storage ?? "unclassified") === filterStorage);
     if (noPrice.includes("1")) arr = arr.filter((i) => !i.price);
     arr.sort((a, b) => {
       if (sortBy === "price") return a.price - b.price;
@@ -124,7 +126,7 @@ export default function Ingredients() {
     });
     if (view === "supplier") arr.sort((a, b) => (a.supplier || "zzz").localeCompare(b.supplier || "zzz", "fr"));
     return arr;
-  }, [ingredients, search, sortBy, filterSupplier, noPrice, view]);
+  }, [ingredients, search, sortBy, filterSupplier, filterStorage, noPrice, view]);
 
   const { page, totalPages, paginatedItems, setPage, next, prev, total } = usePagination(sorted, 25);
 
@@ -168,7 +170,7 @@ export default function Ingredients() {
 
   const exportExcel = () => {
     const rows = ingredients.map((i) => ({
-      Nom: i.name, "Prix HTVA": i.price, Unité: i.unit, Fournisseur: i.supplier, Commentaire: i.comment || "",
+      Nom: i.name, "Prix HTVA": i.price, Unité: i.unit, Fournisseur: i.supplier, Rayon: INGREDIENT_STORAGE_LABELS[i.storage ?? "unclassified"], Commentaire: i.comment || "",
     }));
     const ws = XLSX.utils.json_to_sheet(rows);
     const wb = XLSX.utils.book_new();
@@ -180,8 +182,8 @@ export default function Ingredients() {
 
   if (loading) return <div className="p-8 text-muted-foreground">Chargement…</div>;
 
-  const filterCount = (filterSupplier ? 1 : 0) + noPrice.length;
-  const clearFilters = () => { setFilterSupplier(""); setNoPrice([]); setPage(1); };
+  const filterCount = (filterSupplier ? 1 : 0) + (filterStorage ? 1 : 0) + noPrice.length;
+  const clearFilters = () => { setFilterStorage(""); setFilterSupplier(""); setNoPrice([]); setPage(1); };
 
   const searchField = (
     <input
@@ -206,6 +208,7 @@ export default function Ingredients() {
         options={[{ value: "", label: "Tous les fournisseurs" }, ...suppliers.map((s) => ({ value: s, label: s }))]}
         renderOption={(o) => (o.value ? <SupplierTag name={o.value} /> : o.label)}
       />
+      <FilterGroup label="Rayon" name="storage" kind="radio" value={filterStorage} onChange={(v) => { setFilterStorage(v); setPage(1); }} options={[{ value: "", label: "Tous les rayons" }, ...INGREDIENT_STORAGE.map((value) => ({ value, label: INGREDIENT_STORAGE_LABELS[value] }))]} />
       <FilterGroup name="noprice" kind="check" value={noPrice} onChange={(v) => { setNoPrice(v); setPage(1); }} options={[{ value: "1", label: "Sans prix" }]} />
     </FilterButton>
   );
@@ -230,6 +233,7 @@ export default function Ingredients() {
       render: (i) => <span title={verifiedTitle(i)} className={cn(isStalePrice(i, today) && "text-danger")}>{fmt(i.price)}</span>,
     },
     { key: "supplier", label: "Fournisseur", width: "180px", render: (i) => <SupplierTag name={i.supplier} /> },
+    { key: "storage", label: "Rayon", render: (i) => INGREDIENT_STORAGE_LABELS[i.storage ?? "unclassified"] },
     { key: "comment", label: "Commentaire", render: (i) => <span className="text-muted-foreground">{i.comment ?? ""}</span> },
     { key: "recipes", label: "Recettes", width: "90px", align: "right", trailing: true, render: (i) => `${recipeCount.get(i.ingredientId) ?? 0}` },
   ];
@@ -274,6 +278,7 @@ export default function Ingredients() {
         filters={filterCount > 0 ? (
           <>
             {filterSupplier && <FilterChip onRemove={() => setFilterSupplier("")}>{filterSupplier}</FilterChip>}
+            {filterStorage && <FilterChip onRemove={() => setFilterStorage("")}>{INGREDIENT_STORAGE_LABELS[filterStorage as keyof typeof INGREDIENT_STORAGE_LABELS]}</FilterChip>}
             {noPrice.length > 0 && <FilterChip onRemove={() => setNoPrice([])}>Sans prix</FilterChip>}
           </>
         ) : undefined}

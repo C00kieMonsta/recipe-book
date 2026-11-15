@@ -1,3 +1,4 @@
+import BackendLogs from "@/components/admin/BackendLogs";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { ArrowDown, ArrowUp, Download, GripVertical, Link2, Plus, Save, Trash2, X } from "lucide-react";
@@ -103,13 +104,14 @@ const DEFAULT_TAX_RATE = 0.25;
 const DEFAULT_TREASURY_MONTHS = 3;
 const DEFAULT_MONTHS_ACTIVE = 10;
 
-type Tab = "general" | "catalogue" | "equipe" | "finances" | "societe";
+type Tab = "general" | "catalogue" | "equipe" | "finances" | "societe" | "logs";
 const TABS: { key: Tab; label: string }[] = [
   { key: "general", label: "Général" },
   { key: "catalogue", label: "Catalogue" },
   { key: "equipe", label: "Équipe" },
   { key: "finances", label: "Finances" },
   { key: "societe", label: "Société" },
+  { key: "logs", label: "Journaux" },
 ];
 
 // Old anchors land on their new tab.
@@ -1451,6 +1453,7 @@ export default function Settings() {
       <Toolbar left={<div data-tour="settings-tabs" className="flex min-w-0"><ViewTabs aria-label="Paramètres" items={TABS} value={tab} onChange={setTab} /></div>} />
 
       {tab === "general" && general}
+      {tab === "logs" && <BackendLogs />}
       {tab === "catalogue" && catalogue}
       {tab === "equipe" && equipe}
       {tab === "finances" && finances}

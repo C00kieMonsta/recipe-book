@@ -2,12 +2,36 @@ import "dotenv/config";
 import "reflect-metadata";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
+import { randomUUID } from "node:crypto";
+import type { Request, Response, NextFunction } from "express";
+import { BackendLogsService } from "./shared/backend-logs.service";
+import { BackendExceptionFilter } from "./shared/backend-exception.filter";
 import { AppModule } from "./app.module";
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     bodyParser: false,
-    logger: ["error", "warn", "log"],
+    bufferLogs: true,
+  });
+  const logs = app.get(BackendLogsService);
+  app.useLogger(logs);
+  logs.captureConsole();
+  app.enableShutdownHooks();
+  app.useGlobalFilters(new BackendExceptionFilter(logs));
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const requestId = randomUUID();
+    const started = Date.now();
+    res.setHeader("X-Request-Id", requestId);
+    logs.context.run({ requestId }, () => {
+      res.once("finish", () => {
+        if (req.path === "/api/admin/settings/logs" || req.path.endsWith("/health")) return;
+        const entry = { action: "request:completed", requestId, method: req.method, path: req.path, status: res.statusCode, durationMs: Date.now() - started };
+        if (res.statusCode >= 500) logs.error(entry);
+        else if (res.statusCode >= 400) logs.warn(entry);
+        else logs.log(entry);
+      });
+      next();
+    });
   });
   // A full CSV import is one body; the default 100 kB cap refused it with a bare 413.
   app.useBodyParser("json", { limit: "2mb" });

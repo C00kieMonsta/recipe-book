@@ -123,6 +123,19 @@ async function exportPdf(recipe: Recipe, ingredients: Ingredient[]) {
     });
   }
 
+  if (recipe.reheatingInstructions) {
+    if (y > 245) { doc.addPage(); y = m; }
+    doc.setFont("helvetica", "bold");
+    doc.text("Instructions de réchauffage", m, y + 4);
+    y += 12;
+    doc.setFont("helvetica", "normal");
+    for (const line of doc.splitTextToSize(recipe.reheatingInstructions, 180)) {
+      if (y > 275) { doc.addPage(); y = m; }
+      doc.text(line, m, y);
+      y += 5;
+    }
+  }
+
   doc.save(`${recipe.name.replace(/[^a-zA-Z0-9àâéèêëïîôùûüç\s-]/g, "")}.pdf`);
 }
 
@@ -318,6 +331,8 @@ export default function RecipeDetail() {
         portions: recipe.portions,
         portionWeight: recipe.portionWeight,
         description: recipe.description || "",
+        reheatingInstructions: recipe.reheatingInstructions || "",
+        preparations: recipe.preparations ?? [],
         techniques: [...recipe.techniques],
         ingredients: [...recipe.ingredients],
         photos: [...(recipe.photos?.map(({ key, label }) => ({ key, label })) || [])],
@@ -532,6 +547,10 @@ export default function RecipeDetail() {
           ))}
         </div>
       )}
+
+      <Section title="Instructions de réchauffage">
+        <EditableText multiline value={recipe.reheatingInstructions || ""} onSave={(reheatingInstructions) => save({ reheatingInstructions })} placeholder="Ajouter les instructions de réchauffage…" />
+      </Section>
 
       {(recipe.preparations?.length ?? 0) > 0 && (
         <Section title="Préparations à planifier" action={<Button variant="subtle" size="sm" onClick={() => navigate(`/recipes/${id}/edit`)}>Modifier</Button>}>

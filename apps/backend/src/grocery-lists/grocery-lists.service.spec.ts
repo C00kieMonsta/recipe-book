@@ -6,26 +6,26 @@ import { GroceryListsService } from "./grocery-lists.service";
 type Item = Record<string, unknown>;
 
 class FakeDdb {
-  readonly tables = { groceryLists: "grocery-lists" };
+  readonly tables = { groceryLists: "grocery-lists", ingredients: "ingredients" };
   private readonly rows = new Map<string, Item>();
 
   async get(_table: string, key: Record<string, string>) {
-    const row = this.rows.get(key.listId);
+    const row = this.rows.get(`${_table}:${Object.values(key)[0]}`);
     return row ? structuredClone(row) : null;
   }
 
   async put(_table: string, row: Item) {
-    this.rows.set(row.listId as string, structuredClone(row));
+    this.rows.set(`${_table}:${row.listId ?? row.ingredientId}`, structuredClone(row));
   }
 
   async update(_table: string, key: Record<string, string>, fields: Item) {
-    const row = this.rows.get(key.listId);
+    const row = this.rows.get(`${_table}:${Object.values(key)[0]}`);
     if (!row) throw new Error("missing row");
-    this.rows.set(key.listId, { ...row, ...structuredClone(fields) });
+    this.rows.set(`${_table}:${Object.values(key)[0]}`, { ...row, ...structuredClone(fields) });
   }
 
   async scanAll() { return [...this.rows.values()].map((row) => structuredClone(row)); }
-  async delete(_table: string, key: Record<string, string>) { this.rows.delete(key.listId); }
+  async delete(_table: string, key: Record<string, string>) { this.rows.delete(`${_table}:${Object.values(key)[0]}`); }
 }
 
 describe("GroceryListsController persistence", () => {
@@ -57,6 +57,17 @@ describe("GroceryListsController persistence", () => {
     }) as GroceryList;
     expect(zero.items[0]).toMatchObject({ ingredientId: "ing-1", name: "Farine", totalQty: 0, unit: "kg", storage: "dry" });
     expect((await ddb.get("grocery-lists", { listId: created.listId }))?.items).toEqual(zero.items);
+  });
+
+  it("remembers a corrected rayon on the ingredient and applies it to future lists", async () => {
+    await ddb.put("ingredients", { ingredientId: "milk", storage: "fresh" });
+    const item = { ingredientId: "milk", name: "Lait", totalQty: 1, unit: "l", supplier: "Barn", pricePerUnit: 2, priceUnit: "€/l", checked: false, storage: "unclassified" };
+    const first = await controller.create({ title: "Lundi", items: [item] }) as GroceryList;
+    expect(first.items[0].storage).toBe("fresh");
+    await controller.update(first.listId, { items: [{ ...first.items[0], storage: "dry" }] });
+    expect(await ddb.get("ingredients", { ingredientId: "milk" })).toMatchObject({ storage: "dry" });
+    const next = await controller.create({ title: "Mardi", items: [item] }) as GroceryList;
+    expect(next.items[0].storage).toBe("dry");
   });
 
   it("continues to read existing lists whose items have no storage field", async () => {

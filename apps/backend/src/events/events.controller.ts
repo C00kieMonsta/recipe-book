@@ -19,6 +19,7 @@ import {
   MAX_ATTACHMENT_BYTES,
   addEventLineSchema,
   addEventTaskSchema,
+  transferEventTaskSchema,
   createEventRequestSchema,
   patchEventLineSchema,
   patchEventTaskSchema,
@@ -101,6 +102,13 @@ export class EventsController {
     const parsed = patchEventTaskSchema.safeParse(body);
     if (!parsed.success) throw new BadRequestException(parsed.error.issues);
     return this.events.patchTask(id, taskId, parsed.data);
+  }
+
+  @Post(":id/tasks/:taskId/transfer")
+  async transferTask(@Param("id") id: string, @Param("taskId") taskId: string, @Body() body: unknown) {
+    const parsed = transferEventTaskSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException(parsed.error.issues);
+    return this.events.transferTask(id, taskId, parsed.data.targetEventId, parsed.data.patch);
   }
 
   @Delete(":id/tasks/:taskId")
