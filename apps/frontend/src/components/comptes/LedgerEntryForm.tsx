@@ -103,6 +103,8 @@ interface FormState {
   hourlyRate: string;
   shifts: ShiftRow[];
   supplier: string;
+  creditNote: boolean;
+  dueDate: string;
   refEntryId: string;
 }
 
@@ -128,7 +130,8 @@ function initialState(props: LedgerEntryFormProps): FormState {
   const date = src.date ?? todayIso();
   const inferredType = sales.prestationType ?? inferPrestationType(src.label ?? "", props.prestationTypes ?? DEFAULT_PRESTATION_TYPES);
   const roundingAdjustment = src.roundingAdjustment ?? 0;
-  const shownRoundingAdjustment = kind === "note_de_credit" ? Math.abs(roundingAdjustment) : roundingAdjustment;
+  const credit = kind === "note_de_credit" || src.creditNote === true;
+  const shownRoundingAdjustment = credit ? -roundingAdjustment : roundingAdjustment;
   return {
     book,
     kind,
@@ -142,14 +145,14 @@ function initialState(props: LedgerEntryFormProps): FormState {
     vatLines:
       src.vatLines?.map((line) => ({
         ...line,
-        base: Math.abs(line.base),
-        amount: Math.abs(line.amount),
+        base: credit ? -line.base : line.base,
+        amount: credit ? -line.amount : line.amount,
       })) ?? [],
     paymentStatus: src.paymentStatus,
     tvac: txt(src.totalTvac),
     htva: txt(src.htva),
     tva: txt(src.vatAmount),
-    roundingAdjustment: txt(shownRoundingAdjustment),
+    roundingAdjustment: shownRoundingAdjustment ? String(shownRoundingAdjustment) : "",
     paid: sales.paid ?? (kind === "acompte" || kind === "ca_mensuel"),
     paymentMethod: sales.paymentMethod ?? "",
     paidAt: sales.paidAt ?? (kind === "acompte" && !props.entry ? (src.date ?? todayIso()) : ""),
@@ -159,6 +162,8 @@ function initialState(props: LedgerEntryFormProps): FormState {
     hourlyRate: purchase.hourlyRate !== undefined ? String(purchase.hourlyRate) : "",
     shifts: (purchase.shifts ?? []).map((s) => ({ date: s.date, hours: String(s.hours) })),
     supplier: purchase.supplier ?? "",
+    creditNote: purchase.creditNote ?? false,
+    dueDate: purchase.dueDate ?? "",
     refEntryId: sales.refEntryId ?? "",
   };
 }
@@ -188,7 +193,7 @@ export default function LedgerEntryForm(props: LedgerEntryFormProps) {
       ...(k === "paid" ? { paymentStatus: "confirmed" as const } : {}),
     }));
   const isSales = f.book === "ventes";
-  const isCredit = isSales && f.kind === "note_de_credit";
+  const isCredit = isSales ? f.kind === "note_de_credit" : f.creditNote;
   const isMonthly = isSales && f.kind === "ca_mensuel";
   // The month the form opened on, kept for the ca_mensuel date default and label placeholder.
   const [openedYm] = useState(() => f.date.slice(0, 7));
@@ -289,6 +294,7 @@ export default function LedgerEntryForm(props: LedgerEntryFormProps) {
         ...base,
         book: "ventes" as const,
         kind: f.kind as SalesKind,
+        ...(target?.reversed ? { reversed: true } : {}),
         prestationType: f.prestationType || undefined,
         refEntryId: isCredit && f.refEntryId ? f.refEntryId : undefined,
         paid: isMonthly || f.paid,
@@ -303,7 +309,9 @@ export default function LedgerEntryForm(props: LedgerEntryFormProps) {
       purchaseItems:
         props.entry?.book === "achats" ? props.entry.purchaseItems : undefined,
       kind: f.kind as PurchaseKind,
-      supplier: f.kind === "mp" && f.supplier.trim() ? f.supplier.trim() : undefined,
+      supplier: f.supplier.trim() ? f.supplier.trim() : undefined,
+      ...(f.creditNote ? { creditNote: true } : {}),
+      ...(f.dueDate ? { dueDate: f.dueDate } : {}),
       personName: isPersonnel && f.personName.trim() ? f.personName.trim() : undefined,
       hourlyRate: isPersonnel && f.hourlyRate.trim() ? num(f.hourlyRate) : undefined,
       shifts: isPersonnel && f.shifts.length ? f.shifts.filter((s) => s.date && num(s.hours) > 0).map((s) => ({ date: s.date, hours: num(s.hours) })) : undefined,
@@ -316,6 +324,10 @@ export default function LedgerEntryForm(props: LedgerEntryFormProps) {
     ...(f.paidAt ? { paidAt: f.paidAt } : {}),
     description: f.description.trim(),
   });
+
+  const purchasePaymentChanged = !f.creditNote && (target
+    ? f.paid !== target.paid || f.paymentStatus !== target.paymentStatus || f.paymentMethod !== (target.paymentMethod ?? "") || f.paidAt !== (target.paidAt ?? "")
+    : f.paid || Boolean(f.paymentMethod || f.paidAt));
 
   const validate = (): string | null => {
     if (locked) return null;
@@ -336,12 +348,12 @@ export default function LedgerEntryForm(props: LedgerEntryFormProps) {
     try {
       let saved: LedgerEntry;
       if (locked && target) {
-        saved = await api.ledger.patch(target.entryId, patchBody());
+        saved = await api.ledger.patch(target.entryId, target.reversed || (target.book === "achats" && !purchasePaymentChanged) ? { description: f.description.trim() } : patchBody());
       } else {
         const body = buildBody();
         saved = target ? await api.ledger.replace(target.entryId, body) : await api.ledger.create(body);
         // Purchases carry no paid flag on create, so payment fields go through PATCH.
-        if (body.book === "achats" && (f.paid || f.paymentMethod || f.paidAt)) saved = await api.ledger.patch(saved.entryId, patchBody());
+        if (body.book === "achats" && purchasePaymentChanged) saved = await api.ledger.patch(saved.entryId, patchBody());
       }
       onSaved(saved, { keepOpen });
       if (keepOpen) {
@@ -503,7 +515,7 @@ export default function LedgerEntryForm(props: LedgerEntryFormProps) {
         </div>
       )}
 
-      {isCredit && (
+      {isSales && isCredit && (
         <div>
           <FieldLabel htmlFor="le-ref">Facture corrigée</FieldLabel>
           <select id="le-ref" className={field} value={f.refEntryId} disabled={ro} onChange={(e) => set("refEntryId", e.target.value)}>
@@ -603,10 +615,17 @@ export default function LedgerEntryForm(props: LedgerEntryFormProps) {
         </div>
       )}
 
-      {!isSales && f.kind === "mp" && (
-        <div>
+      {!isSales && (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
           <FieldLabel htmlFor="le-supplier">Fournisseur</FieldLabel>
           <input id="le-supplier" className={field} value={f.supplier} readOnly={ro} onChange={(e) => set("supplier", e.target.value)} />
+          </div>
+          <div>
+            <FieldLabel htmlFor="le-due-date">Échéance fournisseur</FieldLabel>
+            <input id="le-due-date" type="date" className={field} value={f.dueDate} readOnly={ro} onChange={(e) => set("dueDate", e.target.value)} />
+          </div>
+          <Checkbox checked={f.creditNote} readOnly={ro} onChange={(v) => set("creditNote", v)} label="Avoir fournisseur (montants négatifs)" />
         </div>
       )}
 
@@ -746,7 +765,8 @@ export default function LedgerEntryForm(props: LedgerEntryFormProps) {
         </p>
       )}
 
-      {!isMonthly && (
+      {target?.reversed && <Callout tone="default">Facture extournée dans Odoo : aucune somme à encaisser. L’avoir correspondant est comptabilisé séparément.</Callout>}
+      {!isMonthly && !target?.reversed && !(!isSales && f.creditNote) && (
         <div className="rounded-lg bg-surface p-3">
           <Checkbox checked={f.paid} onChange={(v) => set("paid", v)} label="Réglé" className="-mx-1" />
           {f.paid && (

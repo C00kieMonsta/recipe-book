@@ -731,8 +731,8 @@ export interface AuReel {
 
 const INVOICING_KINDS: SalesKind[] = ["facture", "comptoir"];
 
-export function isInvoiceEntry(entry: Pick<LedgerEntry, "book" | "kind">): boolean {
-  return entry.book === "ventes" && (INVOICING_KINDS as string[]).includes(entry.kind);
+export function isInvoiceEntry(entry: Pick<LedgerEntry, "book" | "kind" | "reversed">): boolean {
+  return entry.book === "ventes" && !entry.reversed && (INVOICING_KINDS as string[]).includes(entry.kind);
 }
 
 // Ids covered by a facture or comptoir entry, whatever the entry's month, plus events carrying invoicedAt.

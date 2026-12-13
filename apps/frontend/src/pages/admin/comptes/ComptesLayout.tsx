@@ -8,6 +8,7 @@ import { PageHeader, Toolbar, ViewTabs } from "@/components/ui";
 import { useAuth } from "@/contexts/AuthContext";
 
 const TABS = [
+  { key: "suivi", to: "/comptes/suivi", label: "Suivi fournisseurs" },
   { key: "journal", to: "/comptes/journal", label: "Journal" },
   { key: "depot", to: "/comptes/depot", label: "Dépôt" },
   { key: "a-facturer", to: "/comptes/a-facturer", label: "À facturer" },
@@ -20,6 +21,7 @@ const TABS = [
 ];
 
 const INTRO: Record<string, string> = {
+  suivi: "Vos dépenses, les factures à payer et les règlements à vérifier en un coup d’œil.",
   journal: "Une ligne par facture, acompte, vente ou achat, classée par mois. Les autres onglets se calculent à partir du journal.",
   depot: "Déposez vos factures, l'application les lit et les ajoute au journal après votre accord.",
   "a-facturer": "Ce qu'il reste à faire : terminer les événements passés, créer les factures, encaisser les impayées.",

@@ -82,6 +82,7 @@ export const salesEntrySchema = z
     prestationType: z.string().optional(),
     refEntryId: z.string().optional(),
     paid: z.boolean().default(false),
+    reversed: z.boolean().optional(),
     paymentMethod: paymentMethodSchema.optional(),
     paidAt: isoDate.optional(),
     km: z.number().nonnegative().optional(),
@@ -93,6 +94,9 @@ export const purchaseEntrySchema = z
     ...base,
     book: z.literal("achats"),
     kind: z.enum(["mp", "personnel", "autre"]),
+    dueDate: isoDate.optional(),
+    expenseCategory: z.enum(["materiel", "frais_generaux"]).optional(),
+    creditNote: z.boolean().optional(),
     supplier: z.string().optional(),
     purchaseItems: z.array(ledgerPurchaseItemSchema).max(1000).optional(),
     personName: z.string().optional(),
@@ -109,8 +113,9 @@ const signRule = (e: {
   htva: number;
   vatAmount: number;
   number?: string;
+  creditNote?: boolean;
 }) =>
-  e.kind === "note_de_credit"
+  e.kind === "note_de_credit" || e.creditNote === true
     ? e.totalTvac <= 0 && e.htva <= 0 && e.vatAmount <= 0 && !!e.number
     : e.totalTvac >= 0 && e.htva >= 0 && e.vatAmount >= 0;
 
@@ -121,7 +126,8 @@ export const createLedgerEntrySchema = z
     vatBreakdownIdentity,
     "La ventilation TVA doit correspondre aux totaux",
   )
-  .refine(signRule, "montants négatifs réservés aux notes de crédit");
+  .refine(signRule, "montants négatifs réservés aux notes de crédit")
+  .refine((e) => e.book !== "ventes" || !e.reversed || (!e.paid && e.kind === "facture" && !e.paidAt && !e.paymentMethod), "Une facture extournée n'est pas un paiement");
 export type CreateLedgerEntryRequest = z.infer<typeof createLedgerEntrySchema>;
 
 export const patchLedgerEntrySchema = z
@@ -130,6 +136,11 @@ export const patchLedgerEntrySchema = z
     paymentMethod: paymentMethodSchema.nullable(),
     paidAt: isoDate.nullable(),
     description: z.string().trim(),
+    dueDate: isoDate.nullable(),
+    // Set only using an actual supplier balance, e.g. a posted Odoo export.
+    amountDue: moneyNonnegative,
+    expenseCategory: z.enum(["materiel", "frais_generaux"]).nullable(),
+    expectedUpdatedAt: z.string().min(1),
   })
   .partial()
   .strict();

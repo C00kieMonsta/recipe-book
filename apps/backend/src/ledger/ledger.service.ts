@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
@@ -123,6 +124,18 @@ export class LedgerService {
       createdAt: stored.createdAt,
       updatedAt: new Date().toISOString(),
       ...(stored.locked !== undefined && { locked: stored.locked }),
+      ...(body.book === "achats" && stored.book === "achats" ? {
+        ...(stored.dueDate && !body.dueDate ? { dueDate: stored.dueDate } : {}),
+        ...(stored.expenseCategory && !body.expenseCategory ? { expenseCategory: stored.expenseCategory } : {}),
+        ...(body.totalTvac === stored.totalTvac ? {
+          paid: stored.paid,
+          paymentStatus: stored.paymentStatus,
+          ...(stored.amountDue !== undefined ? { amountDue: stored.amountDue } : {}),
+          ...(stored.reconciledAt ? { reconciledAt: stored.reconciledAt } : {}),
+          ...(stored.paymentMethod ? { paymentMethod: stored.paymentMethod } : {}),
+          ...(stored.paidAt ? { paidAt: stored.paidAt } : {}),
+        } : { paid: false, paymentStatus: "unknown" as const }),
+      } : {}),
       ...(stored.attachment && { attachment: stored.attachment }),
       ...(stored.source && { source: stored.source }),
       ...provenance,
@@ -137,19 +150,39 @@ export class LedgerService {
     entryId: string,
     body: PatchLedgerEntryRequest,
   ): Promise<LedgerEntry> {
-    await this.getOrFail(entryId);
-    const { paid, paymentMethod, paidAt, description } = body;
+    const stored = await this.getOrFail(entryId);
+    const { paid, paymentMethod, paidAt, description, dueDate, amountDue, expenseCategory, expectedUpdatedAt } = body;
+    if (expectedUpdatedAt !== undefined && expectedUpdatedAt !== stored.updatedAt) {
+      throw new ConflictException("La facture a changé depuis l’aperçu. Rechargez avant de confirmer.");
+    }
+    if (stored.book !== "achats" && (amountDue !== undefined || dueDate !== undefined || expenseCategory !== undefined)) {
+      throw new BadRequestException("Ces champs sont réservés aux factures fournisseurs.");
+    }
+    if (stored.reversed && (paid !== undefined || paymentMethod !== undefined || paidAt !== undefined)) {
+      throw new BadRequestException("Une facture extournée ne peut pas être marquée payée.");
+    }
+    if (amountDue !== undefined && (stored.creditNote || stored.totalTvac < amountDue || (paid !== undefined && paid !== (amountDue === 0)))) {
+      throw new BadRequestException("Solde fournisseur incompatible avec le total ou le statut de paiement.");
+    }
+    const nextPaid = amountDue !== undefined ? amountDue === 0 : paid;
+    const nextDue = amountDue ?? (stored.book === "achats" && !stored.creditNote && paid !== undefined ? (paid ? 0 : stored.totalTvac) : undefined);
+    const now = new Date().toISOString();
     await this.ddb.update(
       this.table,
       { entryId },
       {
-        paid,
-        ...(paid !== undefined ? { paymentStatus: "confirmed" } : {}),
-        paymentMethod,
-        paidAt,
+        paid: nextPaid,
+        ...(nextPaid !== undefined ? { paymentStatus: "confirmed" } : {}),
+        paymentMethod: nextPaid === false && stored.book === "achats" ? null : paymentMethod,
+        paidAt: nextPaid === false && stored.book === "achats" ? null : paidAt,
         description,
-        updatedAt: new Date().toISOString(),
+        dueDate,
+        amountDue: nextDue,
+        expenseCategory,
+        ...(amountDue !== undefined ? { reconciledAt: now } : paid !== undefined && stored.book === "achats" ? { reconciledAt: null } : {}),
+        updatedAt: now,
       },
+      expectedUpdatedAt === undefined ? {} : { condition: "#expectedUpdatedAt = :expectedUpdatedAt", names: { "#expectedUpdatedAt": "updatedAt" }, values: { ":expectedUpdatedAt": expectedUpdatedAt } },
     );
     return this.getOrFail(entryId);
   }

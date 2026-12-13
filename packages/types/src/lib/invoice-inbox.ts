@@ -313,18 +313,23 @@ export function mapExtractedInvoice(
       code: "unknown_supplier",
       message: "Fournisseur inconnu des paramètres",
     });
+  const supplierCredit = x.kindGuess === "note_de_credit";
+  const purchaseSign = supplierCredit ? -1 : 1;
   const purchaseRoundingAdjustment =
     roundingAdjustment === null
       ? null
-      : round2(Math.abs(totalTvac) - Math.abs(htva) - Math.abs(vatAmount));
+      : round2(purchaseSign * (Math.abs(totalTvac) - Math.abs(htva) - Math.abs(vatAmount)));
   const entry: CreateLedgerEntryRequest = {
     ...common,
     book: "achats",
     kind: supplier === null ? "autre" : "mp",
     label: issuerName ?? (number === undefined ? "Achat" : `Achat ${number}`),
-    totalTvac: Math.abs(totalTvac),
-    htva: Math.abs(htva),
-    vatAmount: Math.abs(vatAmount),
+    ...(supplierCredit ? { creditNote: true } : {}),
+    ...(x.dueDate && isoDate.safeParse(x.dueDate).success ? { dueDate: x.dueDate } : {}),
+    paymentStatus: "unknown",
+    totalTvac: purchaseSign * Math.abs(totalTvac),
+    htva: purchaseSign * Math.abs(htva),
+    vatAmount: purchaseSign * Math.abs(vatAmount),
     ...(purchaseRoundingAdjustment !== null && purchaseRoundingAdjustment !== 0
       ? { roundingAdjustment: purchaseRoundingAdjustment }
       : {}),
@@ -344,8 +349,8 @@ export function mapExtractedInvoice(
       ? {
           vatLines: breakdown.map((line) => ({
             rate: line.rate as VatRate,
-            base: Math.abs(line.base),
-            amount: Math.abs(line.amount),
+            base: purchaseSign * (totalTvac < 0 ? -line.base : line.base),
+            amount: purchaseSign * (totalTvac < 0 ? -line.amount : line.amount),
           })),
         }
       : {}),

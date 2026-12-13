@@ -184,7 +184,7 @@ function InlineFields({ item, suppliers }: { item: InboxItem; suppliers: string[
                 .join(" · ")
             : `${entry.vatRate} %`}
         </span>
-        {entry.book === "ventes" && entry.kind === "note_de_credit" && (
+        {(entry.book === "ventes" ? entry.kind === "note_de_credit" : entry.creditNote) && (
           <span className="text-sm text-muted-foreground">
             Montants saisis en positif, enregistrés en négatif.
           </span>
@@ -317,7 +317,7 @@ function ItemSheet({ item, suppliers, actions, onClose }: { item: InboxItem; sup
             )}
           </PropertyList>
         )}
-        {entry && entry.book === "ventes" && entry.kind === "note_de_credit" && (
+        {entry && (entry.book === "ventes" ? entry.kind === "note_de_credit" : entry.creditNote) && (
           <p className="mt-1 text-sm text-muted-foreground">
               Montants saisis en positif, enregistrés en négatif.
             </p>

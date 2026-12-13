@@ -144,6 +144,7 @@ describe("mapExtractedInvoice: achats", () => {
       vatRate: 21,
       vatAmount: 21,
       supplier: "Vds",
+      paymentStatus: "unknown",
     });
     expect(createLedgerEntrySchema.safeParse(entry).success).toBe(true);
     const accents = read({ issuerName: "délhaize le lion" });
@@ -272,6 +273,12 @@ describe("mapExtractedInvoice: amounts", () => {
       vatAmount: 21,
       roundingAdjustment: -0.02,
     });
+  });
+  it("keeps an explicitly identified supplier credit negative in the purchase book", () => {
+    const credit = read({issuerName:"Vds", number:"NC-2", kindGuess:"note_de_credit", htva:8.10, vatAmount:0.49, totalTvac:8.59, dueDate:"2026-12-07", vatLines:[{rate:6,base:8.10,amount:0.49}]});
+    const {entry} = mapExtractedInvoice(credit, ctx());
+    expect(entry).toMatchObject({book:"achats",kind:"mp",creditNote:true,totalTvac:-8.59,htva:-8.10,vatAmount:-0.49,dueDate:"2026-12-07"});
+    expect(createLedgerEntrySchema.safeParse(entry).success).toBe(true);
   });
   it("derives a missing TVAC from HTVA and TVA", () => {
     const x = read({

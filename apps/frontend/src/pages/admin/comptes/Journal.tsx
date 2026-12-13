@@ -211,6 +211,8 @@ function PaidMenuBody({ entry, onSaved, onClose }: { entry: LedgerEntry; onSaved
 export function PaidPopover({ entry, onSaved, trigger, align = "left", className = "" }: { entry: LedgerEntry; onSaved: () => void; trigger?: ReactNode; align?: "left" | "right"; className?: string;
 }) {
   const menu = useMenu();
+  if (entry.reversed) return <Tag colour="gray">Extournée</Tag>;
+  if (entry.creditNote || entry.kind === "note_de_credit") return <Tag colour="blue">Avoir</Tag>;
   return (
     <div ref={menu.ref} className={`relative inline-flex ${className}`} onClick={(e) => e.stopPropagation()}>
       <button
@@ -222,7 +224,9 @@ export function PaidPopover({ entry, onSaved, trigger, align = "left", className
         aria-label="Réglé"
       >
         {trigger ??
-          (entry.paymentStatus === "unknown" ? (
+          (entry.amountDue !== undefined && entry.amountDue > 0 && entry.amountDue < entry.totalTvac ? (
+            <Tag colour="yellow">Partiel</Tag>
+          ) : entry.paymentStatus === "unknown" ? (
             <Tag colour="yellow">À confirmer</Tag>
           ) : (
             <PaidTag paid={entry.paid} />

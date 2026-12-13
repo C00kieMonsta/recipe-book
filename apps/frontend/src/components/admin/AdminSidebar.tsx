@@ -42,7 +42,7 @@ const menuItems: MenuItem[] = [
     isActive: startsWith("/stock") },
   { path: "/clients", icon: PAGE_ICONS.clients, label: "Clients", isActive: startsWith("/clients") },
   { path: "/offres/documents", icon: PAGE_ICONS.offres, label: "Offres", isActive: startsWith("/offres", "/devis") },
-  { path: "/comptes/journal", icon: PAGE_ICONS.comptabilite, label: "Comptabilité", isActive: startsWith("/comptes") },
+  { path: "/comptes/suivi", icon: PAGE_ICONS.comptabilite, label: "Comptabilité", isActive: startsWith("/comptes") },
   { path: "/settings", icon: PAGE_ICONS.parametres, label: "Paramètres", isActive: startsWith("/settings") },
 ];
 
@@ -82,7 +82,7 @@ export default function AdminSidebar({ hidden = false, collapsed = false, onColl
     toggleAssistant();
   };
 
-  const rows = menuItems.filter((item) => canAccessAccounting || item.path !== "/comptes/journal").map((item) => {
+  const rows = menuItems.filter((item) => canAccessAccounting || item.path !== "/comptes/suivi").map((item) => {
     const isActive = item.isActive(location.pathname);
     return (
       <Link key={item.path} to={item.path} aria-current={isActive ? "page" : undefined} className={`${ROW} ${isActive ? ROW_ACTIVE : ""}`}>

@@ -294,15 +294,15 @@ export function entryProblem(entry: CreateLedgerEntryRequest | null): string | n
   if (!DATE_RE.test(entry.date)) return "La date est requise.";
   const gap = identityGap(entry);
   if (gap >= 0.011) return `HTVA + TVA diffère de TVAC de ${gap.toFixed(2).replace(".", ",")} €.`;
-  const credit = entry.book === "ventes" && entry.kind === "note_de_credit";
+  const credit = entry.book === "ventes" ? entry.kind === "note_de_credit" : entry.creditNote === true;
   if (credit && !entry.number) return "Le numéro est requis pour une note de crédit.";
   const negative = entry.totalTvac < 0 || entry.htva < 0 || entry.vatAmount < 0;
   if (credit ? entry.totalTvac > 0 || entry.htva > 0 || entry.vatAmount > 0 : negative) return "Montants négatifs réservés aux notes de crédit.";
   return null;
 }
 
-export function identityGap(entry: Pick<CreateLedgerEntryRequest, "htva" | "vatAmount" | "totalTvac">): number {
-  return round2(Math.abs(entry.htva + entry.vatAmount - entry.totalTvac));
+export function identityGap(entry: Pick<CreateLedgerEntryRequest, "htva" | "vatAmount" | "totalTvac" | "roundingAdjustment">): number {
+  return round2(Math.abs(entry.htva + entry.vatAmount + (entry.roundingAdjustment ?? 0) - entry.totalTvac));
 }
 
 export function deriveState(item: Pick<InboxItem, "entry" | "flags" | "replace">): InboxItemState {
@@ -330,10 +330,11 @@ const CLEARS: Record<InboxField, InboxFlagCode[]> = {
 };
 
 function signed(entry: CreateLedgerEntryRequest): CreateLedgerEntryRequest {
-  const credit = entry.book === "ventes" && entry.kind === "note_de_credit";
+  const credit = entry.book === "ventes" ? entry.kind === "note_de_credit" : entry.creditNote === true;
   const fix = (n: number) =>
     n === 0 ? 0 : credit ? -Math.abs(n) : Math.abs(n);
-  return { ...entry, totalTvac: fix(entry.totalTvac), htva: fix(entry.htva), vatAmount: fix(entry.vatAmount), ...(entry.vatLines ? { vatLines: entry.vatLines.map((line) => ({ ...line, base: fix(line.base), amount: fix(line.amount) })) } : {}) };
+  const flip = entry.totalTvac !== 0 && Math.sign(entry.totalTvac) !== (credit ? -1 : 1);
+  return { ...entry, totalTvac: fix(entry.totalTvac), htva: fix(entry.htva), vatAmount: fix(entry.vatAmount), ...(entry.roundingAdjustment !== undefined ? { roundingAdjustment: flip ? -entry.roundingAdjustment : entry.roundingAdjustment } : {}), ...(entry.vatLines ? { vatLines: entry.vatLines.map((line) => ({ ...line, base: flip ? -line.base : line.base, amount: flip ? -line.amount : line.amount })) } : {}) };
 }
 
 const text = (v: InboxFieldValue) => String(v);

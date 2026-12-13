@@ -73,6 +73,14 @@ export interface LedgerEntry {
   refEntryId?: string;
   paid: boolean;
   paymentStatus?: "unknown" | "confirmed";
+  // Supplier payment data, independent from the invoice amounts.
+  dueDate?: string;
+  amountDue?: number;
+  reconciledAt?: string;
+  expenseCategory?: "materiel" | "frais_generaux";
+  creditNote?: boolean;
+  // A posted invoice reversed by a separate credit note is not a payment.
+  reversed?: boolean;
   paymentMethod?: PaymentMethod;
   paidAt?: string;
   description?: string;

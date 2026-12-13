@@ -91,9 +91,9 @@ export const PURCHASE_KIND_LABEL: Record<PurchaseKind, string> = {
   autre: "Autre",
 };
 
-export function kindLabel(entry: Pick<LedgerEntry, "book" | "kind">): string {
+export function kindLabel(entry: Pick<LedgerEntry, "book" | "kind" | "creditNote">): string {
   return entry.book === "achats"
-    ? (PURCHASE_KIND_LABEL[entry.kind as PurchaseKind] ?? entry.kind)
+    ? (entry.creditNote ? "Avoir fournisseur" : (PURCHASE_KIND_LABEL[entry.kind as PurchaseKind] ?? entry.kind))
     : (SALES_KIND_LABEL[entry.kind as SalesKind] ?? entry.kind);
 }
 
@@ -169,7 +169,7 @@ export function applyJournalFilter(entries: LedgerEntry[], filter: JournalFilter
     case "tous":
       return entries;
     case "non_regles":
-      return entries.filter((e) => !e.paid && e.paymentStatus !== "unknown");
+      return entries.filter((e) => !e.paid && !e.reversed && !e.creditNote && e.kind !== "note_de_credit" && e.paymentStatus !== "unknown");
     case "evenements":
       return entries.filter((e) => (e.eventIds?.length ?? 0) > 0);
     case "comptoir":
@@ -282,7 +282,7 @@ export function entryHours(entry: Pick<LedgerEntry, "shifts">): number {
 // Count and Σ TVAC of unpaid sales entries.
 export function aEncaisser(entries: LedgerEntry[]): { count: number; total: number;
 } {
-  const unpaid = entries.filter((e) => e.book === "ventes" && !e.paid && e.paymentStatus !== "unknown",
+  const unpaid = entries.filter((e) => e.book === "ventes" && !e.paid && !e.reversed && e.kind !== "note_de_credit" && e.paymentStatus !== "unknown",
   );
   return { count: unpaid.length, total: sumMoney(unpaid.map((e) => e.totalTvac)) };
 }

@@ -27,6 +27,7 @@ import OfferDetail from "@/pages/admin/OfferDetail";
 import Devis from "@/pages/admin/Devis";
 import ComptesLayout from "@/pages/admin/comptes/ComptesLayout";
 import Journal from "@/pages/admin/comptes/Journal";
+import SuiviFournisseurs from "@/pages/admin/comptes/SuiviFournisseurs";
 import Apercu from "@/pages/admin/comptes/Apercu";
 import Resultats from "@/pages/admin/comptes/Resultats";
 import Previsionnel from "@/pages/admin/comptes/Previsionnel";
@@ -137,8 +138,9 @@ export default function App() {
         <Route path="/offres/documents/:id" element={<Suspense fallback={lazyFallback}><OfferDocumentDetail /></Suspense>} />
         <Route path="/offres/:id" element={<OfferDetail />} />
         <Route path="/devis" element={<Devis />} />
-        <Route path="/comptes" element={<Navigate to="/comptes/journal" replace />} />
+        <Route path="/comptes" element={<Navigate to="/comptes/suivi" replace />} />
         <Route path="/comptes" element={<ComptesLayout />}>
+          <Route path="suivi" element={<SuiviFournisseurs />} />
           <Route path="journal" element={<Journal />} />
           <Route
             path="depot"

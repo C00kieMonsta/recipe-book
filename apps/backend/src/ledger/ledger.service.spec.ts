@@ -180,6 +180,24 @@ describe("LedgerService", () => {
     expect(purchase.paid).toBe(false);
   });
 
+  it("reconciles a partial supplier balance without marking the bill paid and preserves it on ordinary edits", async () => {
+    const body = { book: "achats", kind: "mp", date: "2026-12-01", label: "Vds", number: "F1", htva: 100, vatRate: 6, vatAmount: 6, totalTvac: 106 } as const;
+    const created = await service.create(body);
+    const partial = await service.patch(created.entryId, { amountDue: 20, dueDate: "2026-12-12", expectedUpdatedAt: created.updatedAt });
+    expect(partial).toMatchObject({ amountDue:20, paid:false, paymentStatus:"confirmed", dueDate:"2026-12-12" });
+    expect(partial.reconciledAt).toBeTruthy();
+    const edited = await service.replace(created.entryId, { ...body, label: "Vds (édité)" });
+    expect(edited).toMatchObject({ amountDue:20, paid:false, dueDate:"2026-12-12" });
+    await expect(service.patch(created.entryId, { amountDue:107 })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.patch(created.entryId, { amountDue:0, expectedUpdatedAt:"old" })).rejects.toBeInstanceOf(ConflictException);
+    expect(await service.patch(created.entryId, { amountDue:0 })).toMatchObject({ amountDue:0, paid:true });
+  });
+
+  it("refuses to mark a reversed sales invoice paid", async () => {
+    const reversed = await service.create(sale({ reversed: true, paid: false }));
+    await expect(service.patch(reversed.entryId, { paid:true })).rejects.toBeInstanceOf(BadRequestException);
+  });
+
   it("list filters by year and sorts by date then createdAt", async () => {
     await service.create(sale({ date: "2026-10-20", label: "b" }));
     await service.create(sale({ date: "2026-10-05", label: "a" }));

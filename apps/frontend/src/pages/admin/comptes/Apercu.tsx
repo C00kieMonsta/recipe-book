@@ -169,7 +169,7 @@ export default function Apercu() {
     const inYear = income.months.filter((m) => m.ym.startsWith(yearPrefix));
     const focusYm = currentYm.startsWith(yearPrefix) ? currentYm : (inYear.filter((m) => m.ca > 0).pop()?.ym ?? `${year}-12`);
     const focus = income.months.find((m) => m.ym === focusYm);
-    const unpaid = entries.filter((e) => isCaEntry(e) && !e.paid && e.ym.startsWith(yearPrefix));
+    const unpaid = entries.filter((e) => isCaEntry(e) && !e.paid && !e.reversed && e.kind !== "note_de_credit" && e.paymentStatus !== "unknown" && e.ym.startsWith(yearPrefix));
     return {
       ap, mx, pv,
       focusYm,
