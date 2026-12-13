@@ -33,6 +33,7 @@ import Previsionnel from "@/pages/admin/comptes/Previsionnel";
 import AuReel from "@/pages/admin/comptes/AuReel";
 import LocationVaisselle from "@/pages/admin/comptes/LocationVaisselle";
 import Settings from "@/pages/admin/Settings";
+import ChristmasOrders from "@/pages/admin/ChristmasOrders";
 import Stock from "@/pages/admin/Stock";
 
 const AFacturer = lazy(() => import("@/pages/admin/comptes/AFacturer"));
@@ -121,6 +122,7 @@ export default function App() {
         <Route path="/events/:id" element={<EventDetail />} />
         <Route path="/events/:id/edit" element={<EventEditor />} />
         <Route path="/events/:eventId/lines/:lineId" element={<PrepSheet />} />
+        <Route path="/commandes-noel" element={<ChristmasOrders />} />
         <Route path="/grocery-list" element={<GroceryListPage />} />
         <Route path="/stock" element={<Stock />} />
           <Route

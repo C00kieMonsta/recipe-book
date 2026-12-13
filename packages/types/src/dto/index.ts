@@ -12,3 +12,4 @@ export * from "./ledger";
 export * from "./assistant";
 export * from "./stock";
 export * from "./planning";
+export * from "./christmas-orders";

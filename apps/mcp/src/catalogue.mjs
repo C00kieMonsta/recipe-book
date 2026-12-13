@@ -20,6 +20,9 @@ const crud = (resource, create, update, { get = true } = {}) => [
 
 // Static routes precede parameter routes, as in the Nest controllers.
 export const routes = [
+  route("GET", "/christmas-orders", undefined, "List 2026 Christmas menu orders"),
+  route("POST", "/christmas-orders", schemas.christmasOrderSchema, "Create a Christmas order; same sourceKey is idempotent"),
+  route("PUT", "/christmas-orders/:id", schemas.christmasOrderUpdateSchema, "Update Christmas order with expectedUpdatedAt"),
   route(
     "GET",
     "/ingredients/duplicates",

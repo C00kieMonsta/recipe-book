@@ -263,6 +263,11 @@ function importQuery(options?: Partial<ImportIngredientsOptions>): string {
 
 // ── API ─────────────────────────────────────────────────────────────────────
 export const api = {
+  christmasOrders: {
+    list: () => request<import("@packages/types").ChristmasOrder[]>("/admin/christmas-orders"),
+    create: (body: import("@packages/types").ChristmasOrderInput) => request<import("@packages/types").ChristmasOrder>("/admin/christmas-orders", { method: "POST", body: JSON.stringify(body) }),
+    update: (id: string, body: { order: import("@packages/types").ChristmasOrderInput; expectedUpdatedAt: string }) => request<import("@packages/types").ChristmasOrder>(`/admin/christmas-orders/${id}`, { method: "PUT", body: JSON.stringify(body) }),
+  },
   backendLogs: (options: { level?: string; q?: string; limit?: number }) => {
     const query = new URLSearchParams();
     if (options.level) query.set("level", options.level);

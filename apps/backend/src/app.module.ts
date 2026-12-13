@@ -15,6 +15,7 @@ import { AuthModule } from "./auth/auth.module";
 import { AssistantModule } from "./assistant/assistant.module";
 import { BackupModule } from "./backup/backup.module";
 import { StockModule } from "./stock/stock.module";
+import { ChristmasOrdersController } from "./christmas-orders/christmas-orders.controller";
 import { HealthController } from "./health.controller";
 
 @Module({
@@ -22,6 +23,6 @@ import { HealthController } from "./health.controller";
     StockModule,
     PlanningModule,
   ],
-  controllers: [HealthController],
+  controllers: [HealthController, ChristmasOrdersController],
 })
 export class AppModule {}

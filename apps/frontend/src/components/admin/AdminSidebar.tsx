@@ -29,6 +29,7 @@ const menuItems: MenuItem[] = [
   },
   {
     path: "/semaine", icon: PAGE_ICONS.semaine, label: "Semaine", isActive: (p) => startsWith("/semaine", "/jour")(p) || isPrepSheet(p) },
+  { path: "/commandes-noel", icon: "🎄", label: "Commandes Noël", isActive: startsWith("/commandes-noel") },
   { path: "/events", icon: PAGE_ICONS.evenements, label: "Événements", isActive: (p) => startsWith("/events")(p) && !isPrepSheet(p) },
   { path: "/recipes", icon: PAGE_ICONS.recettes, label: "Recettes", isActive: startsWith("/recipes") },
   { path: "/ingredients", icon: PAGE_ICONS.ingredients, label: "Ingrédients", isActive: startsWith("/ingredients") },
