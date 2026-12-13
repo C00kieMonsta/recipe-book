@@ -1,11 +1,12 @@
 import { BadRequestException, Body, ConflictException, Controller, Get, Param, Post, UseGuards } from "@nestjs/common";
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { supplierPriceLinkSchema, type SupplierPriceLink } from "@packages/types";
+import { supplierPriceLinkSchema, supplierDiscoverySchema, type SupplierPriceLink, type SupplierDiscoveryResult } from "@packages/types";
 import { AdminGuard } from "../auth/admin.guard";
 import { DdbService } from "../shared/ddb.service";
 import { SupplierAccessService } from "./supplier-access.service";
 import { IngredientsService } from "./ingredients.service";
+import { packFromTitle, notenshopSearch } from "./supplier-discovery";
 import { extractProductPrice, productUrl } from "./supplier-price-parser";
 
 @UseGuards(AdminGuard)
@@ -36,6 +37,42 @@ export class SupplierPricesController {
   async testAccount(@Param("supplier") supplier:string) {
     if(!["Barn","Terroirist","Delhaize","Notenschop","Vds"].includes(supplier))throw new BadRequestException("Fournisseur inconnu");
     return this.access.test(supplier);
+  }
+  @Post("discover")
+  async discover(@Body() body:unknown):Promise<SupplierDiscoveryResult> {
+    const parsed=supplierDiscoverySchema.safeParse(body);
+    if(!parsed.success)throw new BadRequestException("Ingrédient et fournisseur requis");
+    const {supplier,ingredientId}=parsed.data;
+    const ingredient=await this.ingredients.getOrFail(ingredientId);
+    try {
+      if(supplier==="Vds"||supplier==="Delhaize")return {candidates:[],message:supplier+" : recherche automatique indisponible tant que la connexion interactive n’est pas résolue."};
+      const session=await this.access.session(supplier);
+      if(supplier==="Terroirist"){
+        const candidates=await this.access.searchTerroirist(ingredient.name,session);
+        return {candidates,message:candidates.length?undefined:"Aucun produit trouvé. Essayez un nom plus court sur le site fournisseur."};
+      }
+      if(supplier==="Barn"){
+        const url=new URL("https://the-barn-biomarket.myshopify.com/search/suggest.json");
+        url.searchParams.set("q",ingredient.name);url.searchParams.set("resources[type]","product");url.searchParams.set("resources[limit]","8");
+        const response=await session(url);
+        if(!response.ok)throw new Error("Recherche Barn indisponible");
+        const data=await response.json();
+        const products=data.resources?.results?.products;
+        if(!Array.isArray(products))throw new Error("Catalogue Barn non reconnu");
+        const candidates=products.filter((p:{available:boolean})=>p.available).flatMap((p:{title:string;url:string;price:string})=>{
+          const url=new URL(p.url,"https://the-barn-biomarket.myshopify.com");
+          try {productUrl(url.href,supplier);}catch{return [];}
+          const price=Number(p.price);
+          return [{name:p.title,url:url.href,taxIncluded:true,...(Number.isFinite(price)&&price>0?{packagePrice:price}:{}),...packFromTitle(p.title)}];
+        });
+        return {candidates,message:candidates.length?undefined:"Aucun produit trouvé chez Barn."};
+      }
+      const url=new URL("https://www.denotenshop.be/catalogsearch/result/");url.searchParams.set("q",ingredient.name);
+      const response=await session(url);
+      if(!response.ok)throw new Error("Recherche De Notenshop indisponible");
+      const candidates=notenshopSearch(await response.text());
+      return {candidates,message:candidates.length?undefined:"Aucun produit trouvé. De Notenshop utilise des noms néerlandais ; utilisez Chercher ou liez la fiche produit."};
+    } catch {console.warn(JSON.stringify({action:"supplierDiscoveryFailed",supplier,ingredientId}));return {candidates:[],message:"Recherche indisponible chez "+supplier+". Réessayez ou utilisez le lien Chercher."};}
   }
   @Post()
   async save(@Body() body: unknown) {

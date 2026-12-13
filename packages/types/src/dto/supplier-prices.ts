@@ -15,3 +15,17 @@ export interface SupplierPriceLink extends SupplierPriceLinkInput {
   quote?: { productName: string; packagePrice: number; price: number; fetchedAt: string };
   error?: string;
 }
+export interface SupplierProductCandidate {
+  name: string;
+  url: string;
+  productSku?: string;
+  quantity?: number;
+  unit?: "€/kg" | "€/l" | "€/pièce" | "€/botte";
+  packagePrice?: number;
+  taxIncluded: boolean;
+}
+export interface SupplierDiscoveryResult {
+  candidates: SupplierProductCandidate[];
+  message?: string;
+}
+export const supplierDiscoverySchema = z.object({ ingredientId: z.string().min(1), supplier: z.enum(PRICE_SUPPLIERS) }).strict();

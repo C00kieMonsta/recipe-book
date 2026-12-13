@@ -61,6 +61,20 @@ export class SupplierAccessService {
     }
     return request;
   }
+  async searchTerroirist(name:string, session:(url:URL, init?:RequestInit)=>Promise<Response>) {
+    const page=await session(new URL("https://shop.terroirist.be/webshop?dmID=890"));
+    const html=await page.text();
+    const raw=html.match(/<script[^>]+id="catalog-v2-config"[^>]*>([\s\S]*?)<\/script>/)?.[1];
+    if(!raw)throw new Error("Catalogue Terroirist indisponible");
+    const config=JSON.parse(raw);
+    const endpoint=new URL(config.endpoint,"https://shop.terroirist.be");
+    if(endpoint.pathname!=="/sql/user/sql_webshop_catalog_ajax.php")throw new Error("Catalogue Terroirist inconnu");
+    const response=await session(endpoint,{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded",accept:"application/json"},body:new URLSearchParams({action:"products",catalog_csrf:config.csrf,catalog_page:config.page,catalogLoader:config.loader,"filters[search]":name,"filters[perPage]":"8"})});
+    if(!response.ok)throw new Error("Recherche Terroirist indisponible");
+    const data=await response.json();
+    if(!Array.isArray(data.products)||typeof data.context?.incVat!=="boolean"||data.context?.hidePrices)throw new Error("Catalogue ou prix Terroirist non accessibles");
+    return data.products.flatMap((p:{id:number;name:string;variants?:{id:number;buyable:boolean;orderWeight:number;orderWeightUnitOverride?:string;price?:{orderPrice:number}}[]})=>(p.variants??[]).filter(v=>v.buyable&&Number(v.price?.orderPrice)>0).map(v=>({name:p.name,url:"https://shop.terroirist.be/product/"+p.id,productSku:String(v.id),packagePrice:Number(v.price?.orderPrice),taxIncluded:data.context.incVat as boolean,...(v.orderWeightUnitOverride==="kg"&&v.orderWeight>0?{quantity:v.orderWeight,unit:"€/kg" as const}:{})}))).slice(0,8);
+  }
   async terroiristProduct(html:string, session:(url:URL, init?:RequestInit)=>Promise<Response>, sku?:string, productPageUrl?:string) {
     let raw=html.match(/<script[^>]+id="catalog-v2-config"[^>]*>([\s\S]*?)<\/script>/)?.[1];
     const productId=productPageUrl ? new URL(productPageUrl).pathname.match(/^\/product\/(\d+)\/?$/)?.[1] : undefined;
