@@ -1,3 +1,4 @@
+import { SupplierAccessService } from "./supplier-access.service";
 import { SupplierPricesController } from "./supplier-prices.controller";
 import { Module } from "@nestjs/common";
 import { IngredientsController } from "./ingredients.controller";
@@ -8,7 +9,7 @@ import { SettingsModule } from "../settings/settings.module";
 @Module({
   imports: [AuthModule, SettingsModule],
   controllers: [IngredientsController, SupplierPricesController],
-  providers: [IngredientsService],
+  providers: [IngredientsService, SupplierAccessService],
   exports: [IngredientsService],
 })
 export class IngredientsModule {}

@@ -4,13 +4,14 @@ import { z } from "zod";
 import { supplierPriceLinkSchema, type SupplierPriceLink } from "@packages/types";
 import { AdminGuard } from "../auth/admin.guard";
 import { DdbService } from "../shared/ddb.service";
+import { SupplierAccessService } from "./supplier-access.service";
 import { IngredientsService } from "./ingredients.service";
 import { extractProductPrice, productUrl } from "./supplier-price-parser";
 
 @UseGuards(AdminGuard)
 @Controller("admin/supplier-prices")
 export class SupplierPricesController {
-  constructor(private ddb: DdbService, private ingredients: IngredientsService) {}
+  constructor(private ddb: DdbService, private ingredients: IngredientsService, private access: SupplierAccessService) {}
   private key(id: string) { return { settingsId: `supplier-price#${id}` }; }
   private async link(id: string): Promise<SupplierPriceLink> {
     const item = await this.ddb.get(this.ddb.tables.settings, this.key(id));
@@ -20,6 +21,21 @@ export class SupplierPricesController {
   @Get()
   async list() {
     return (await this.ddb.scanAll(this.ddb.tables.settings)).filter(x => String(x.settingsId).startsWith("supplier-price#")).map(x => x.link as SupplierPriceLink);
+  }
+  @Get("accounts")
+  async accounts() {
+    return Promise.all(["Barn","Terroirist","Delhaize","Notenschop","Vds"].map(async supplier=>({supplier,configured:await this.access.configured(supplier)})));
+  }
+  @Post("accounts")
+  async account(@Body() body:unknown) {
+    const parsed=z.object({supplier:z.enum(["Terroirist","Delhaize","Vds"]),email:z.string().min(1).max(300),password:z.string().min(1).max(500)}).strict().safeParse(body);
+    if(!parsed.success)throw new BadRequestException("Identifiants fournisseur invalides");
+    return this.access.save(parsed.data.supplier,parsed.data.email,parsed.data.password);
+  }
+  @Post("accounts/:supplier/test")
+  async testAccount(@Param("supplier") supplier:string) {
+    if(!["Barn","Terroirist","Delhaize","Notenschop","Vds"].includes(supplier))throw new BadRequestException("Fournisseur inconnu");
+    return this.access.test(supplier);
   }
   @Post()
   async save(@Body() body: unknown) {
@@ -37,10 +53,11 @@ export class SupplierPricesController {
   async fetchPrice(@Param("id") id: string) {
     const link = await this.link(id);
     try {
+      const session = await this.access.session(link.supplier);
       let url = productUrl(link.url, link.supplier);
       let response: Response | undefined;
       for (let i = 0; i < 4; i++) {
-        response = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(15000), headers: { "User-Agent": "RecipeBook-PriceCheck/1.0", Accept: "text/html" } });
+        response = await session(url, { redirect: "manual", signal: AbortSignal.timeout(15000), headers: { "User-Agent": "RecipeBook-PriceCheck/1.0", Accept: "text/html" } });
         if ([301, 302, 303, 307, 308].includes(response.status)) { const loc = response.headers.get("location"); if (!loc) throw new Error("Redirection invalide"); url = productUrl(new URL(loc, url).href, link.supplier); continue; }
         break;
       }

@@ -36,3 +36,4 @@ coverage/
 *.tsbuildinfo
 
 *.DS_Store
+supplier-credentials.txt

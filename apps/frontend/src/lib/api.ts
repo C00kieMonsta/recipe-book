@@ -266,6 +266,8 @@ function importQuery(options?: Partial<ImportIngredientsOptions>): string {
 // ── API ─────────────────────────────────────────────────────────────────────
 export const api = {
   supplierPrices: {
+    accounts: () => request<{supplier:string;configured:boolean}[]>("/admin/supplier-prices/accounts"),
+    testAccount: (supplier:string) => request<{supplier:string;ok:boolean;message:string}>(`/admin/supplier-prices/accounts/${supplier}/test`,json("POST",{})),
     list: () => request<import("@packages/types").SupplierPriceLink[]>("/admin/supplier-prices"),
     save: (body: import("@packages/types").SupplierPriceLinkInput) => request<import("@packages/types").SupplierPriceLink>("/admin/supplier-prices", json("POST",body)),
     fetch: (id:string) => request<import("@packages/types").SupplierPriceLink>(`/admin/supplier-prices/${id}/fetch`,json("POST",{})),

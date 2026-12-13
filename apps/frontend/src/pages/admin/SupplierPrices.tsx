@@ -15,9 +15,11 @@ export default function SupplierPrices() {
   const [supplier, setSupplier] = useState<SupplierPriceLinkInput["supplier"]>("Barn");
   const [query, setQuery] = useState("");
   const [draft, setDraft] = useState<SupplierPriceLinkInput | null>(null);
+  const [accounts,setAccounts]=useState<{supplier:string;configured:boolean}[]>([]);
+  const [message,setMessage]=useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  async function load() { const [i,l] = await Promise.all([api.ingredients.list(),api.supplierPrices.list()]); setIngredients(i);setLinks(l); }
+  async function load() { const [i,l,a] = await Promise.all([api.ingredients.list(),api.supplierPrices.list(),api.supplierPrices.accounts()]); setIngredients(i);setLinks(l);setAccounts(a); }
   useEffect(() => { load().catch(e=>setError(String(e))); }, []);
   const run = async (fn:()=>Promise<void>) => {setBusy(true);setError("");try{await fn();}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setBusy(false);}};
   const replace = (link:SupplierPriceLink) => setLinks(ls=>[...ls.filter(l=>l.linkId!==link.linkId),link]);
@@ -25,7 +27,8 @@ export default function SupplierPrices() {
   const selectedLinks = links.filter(l=>l.supplier===supplier);
   return <div className="mx-auto max-w-wide">
     <PageHeader title="Prix fournisseurs en ligne" icon="🛒" />
-    <div className="mb-4 flex flex-wrap gap-2"><Button as={Link} to="/ingredients/prix" variant="default">Retour aux prix</Button><select value={supplier} onChange={e=>setSupplier(e.target.value as typeof supplier)} className="rounded border p-2" aria-label="Fournisseur">{PRICE_SUPPLIERS.map(s=><option key={s}>{s}</option>)}</select><input placeholder="Chercher un ingrédient" aria-label="Chercher un ingrédient" value={query} onChange={e=>setQuery(e.target.value)} className="rounded border p-2"/><Button disabled={busy||!selectedLinks.length} onClick={()=>void run(async()=>{for(const l of selectedLinks) replace(await api.supplierPrices.fetch(l.linkId));})}>Relever les prix liés ({selectedLinks.length})</Button></div>
+    <div className="mb-4 flex flex-wrap gap-2"><Button as={Link} to="/ingredients/prix" variant="default">Retour aux prix</Button><select value={supplier} onChange={e=>setSupplier(e.target.value as typeof supplier)} className="rounded border p-2" aria-label="Fournisseur">{PRICE_SUPPLIERS.map(s=><option key={s}>{s}</option>)}</select><input placeholder="Chercher un ingrédient" aria-label="Chercher un ingrédient" value={query} onChange={e=>setQuery(e.target.value)} className="rounded border p-2"/><Button disabled={busy||!selectedLinks.length} onClick={()=>void run(async()=>{for(const l of selectedLinks) replace(await api.supplierPrices.fetch(l.linkId));})}>Lancer le scraper ({selectedLinks.length} produits)</Button></div>
+    <div className="mb-4 flex flex-wrap items-center gap-3 text-sm"><span>{accounts.find(a=>a.supplier===supplier)?.configured?"Identifiants configurés côté serveur":"Accès public"}</span><Button variant="default" size="sm" disabled={busy} onClick={()=>void run(async()=>{const r=await api.supplierPrices.testAccount(supplier);setMessage(r.message);})}>Tester la connexion</Button>{message&&<span role="status">{message}</span>}</div>
     <p className="mb-4 text-sm text-muted-foreground">Prix comparés en HTVA. Liez une fiche produit et son conditionnement, relevez le prix, puis appliquez-le au fournisseur de l’ingrédient.</p>
     {error&&<p role="alert" className="mb-3 text-danger">{error}</p>}
     {draft&&<form className="mb-5 grid gap-3 rounded border border-border p-4 md:grid-cols-2" onSubmit={e=>{e.preventDefault();void run(async()=>{replace(await api.supplierPrices.save(draft));setDraft(null);});}}>
