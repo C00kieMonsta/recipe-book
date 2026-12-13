@@ -6,7 +6,7 @@ import { AdminGuard } from "../auth/admin.guard";
 import { DdbService } from "../shared/ddb.service";
 import { SupplierAccessService } from "./supplier-access.service";
 import { IngredientsService } from "./ingredients.service";
-import { packFromTitle, notenshopSearch } from "./supplier-discovery";
+import { packFromTitle, notenshopSearch, structuredCandidates } from "./supplier-discovery";
 import { extractProductPrice, productUrl } from "./supplier-price-parser";
 
 @UseGuards(AdminGuard)
@@ -72,8 +72,15 @@ export class SupplierPricesController {
       url.searchParams.set("q",terms[ingredient.name.toLowerCase()]??ingredient.name);
       const response=await session(url);
       if(!response.ok)throw new Error("Recherche De Notenshop indisponible");
-      const candidates=notenshopSearch(await response.text());
-      return {candidates,message:candidates.length?undefined:"Aucun produit trouvé. De Notenshop utilise des noms néerlandais ; utilisez Chercher ou liez la fiche produit."};
+      const matches=notenshopSearch(await response.text());
+      const candidates=[];
+      for(const match of matches.slice(0,3)) {
+        const page=await session(productUrl(match.url,supplier));
+        if(!page.ok)continue;
+        candidates.push(...structuredCandidates(await page.text(),match.url));
+        if(candidates.length>=8)break;
+      }
+      return {candidates:candidates.slice(0,8),message:candidates.length?undefined:"Aucun produit trouvé. De Notenshop utilise des noms néerlandais ; utilisez Chercher ou liez la fiche produit."};
     } catch {console.warn(JSON.stringify({action:"supplierDiscoveryFailed",supplier,ingredientId}));return {candidates:[],message:"Recherche indisponible chez "+supplier+". Réessayez ou utilisez le lien Chercher."};}
   }
   @Post()

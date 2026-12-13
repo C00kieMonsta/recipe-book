@@ -18,3 +18,9 @@ export function notenshopSearch(html:string): SupplierProductCandidate[] {
   }
   return candidates.slice(0,8);
 }
+export function structuredCandidates(html:string,url:string):SupplierProductCandidate[] {
+ const products:Record<string,any>[]=[];
+ const visit=(v:any):void=>{if(!v||typeof v!=="object")return;if(Array.isArray(v)){v.forEach(visit);return;}if([v["@type"]].flat().includes("Product"))products.push(v);if(v["@graph"])visit(v["@graph"]);};
+ for(const m of html.matchAll(/<script\b[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)){try{visit(JSON.parse(m[1]));}catch{/* ignore malformed block */}}
+ return products.flatMap(p=>[p.offers].flat().filter(o=>o&&o["@type"]!=="AggregateOffer"&&o.priceCurrency==="EUR"&&(!o.availability||/\/(InStock|LimitedAvailability|OnlineOnly)$/.test(o.availability))).flatMap(o=>{const price=Number(String(o.price).replace(",","."));if(!Number.isFinite(price)||price<=0)return [];const name=String(p.name??"");return [{name,url,productSku:p.sku?String(p.sku):o.sku?String(o.sku):undefined,packagePrice:price,taxIncluded:true,...packFromTitle(name)}];})).slice(0,8);
+}
