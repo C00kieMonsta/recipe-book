@@ -218,7 +218,7 @@ export type EventInput = Omit<Partial<AppEvent>,
 
 export interface ImportIngredientsResponse { created: number; updated: number; unmatched: string[]; notFound: string[];
 }
-export interface ImportLedgerResponse { created: number; updated: number; skippedLocked: number; invalid: string[];
+export interface ImportLedgerResponse { created: number; updated: number; skippedLocked: number; skippedExisting?: number; invalid: string[];
 }
 
 export interface InstantiateResponse { created: AppEvent[]; skipped: string[];

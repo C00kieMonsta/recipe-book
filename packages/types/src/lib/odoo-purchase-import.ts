@@ -133,6 +133,9 @@ export function parseOdooPurchaseExport(
       };
     })
     .filter((r) => !r.empty);
+  if (snapshots.some(r => /^(?:INV|RINV|ENG|AF)\b/i.test(r.number))) {
+    throw new Error("Cet export contient des factures clients. Utilisez l’import Ventes du Journal, pas l’import fournisseurs.");
+  }
   const repeated = new Map<string, Set<string>>();
   for (const r of snapshots) {
     const ref = key(r.supplier) + ":" + key(r.reference);

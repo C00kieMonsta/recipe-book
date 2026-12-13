@@ -414,6 +414,7 @@ export default function Journal() {
       result.updated === 1 ? "1 mise à jour" : `${result.updated} mises à jour`,
     ];
     if (result.skippedLocked > 0) parts.push(result.skippedLocked === 1 ? "1 mois verrouillé" : `${result.skippedLocked} mois verrouillés`);
+    if (result.skippedExisting) parts.push(`${result.skippedExisting} facture(s) déjà au journal, conservée(s)`);
     toast({ title: parts.join(" · ") });
     if (result.invalid.length > 0) setNotice(`Lignes invalides : ${result.invalid.join(" ; ")}`);
     reload();

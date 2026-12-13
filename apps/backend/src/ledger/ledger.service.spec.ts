@@ -131,12 +131,12 @@ describe("LedgerService", () => {
     });
   });
 
-  it("importInvoices ignores a manual entry that carries the same number", async () => {
+  it("importInvoices skips a manual entry that carries the same number instead of duplicating it", async () => {
     const manual = await service.create(sale({ number: "INV/2026/0001" }));
     const result = await service.importInvoices([invoice({ number: "INV/2026/0001" })]);
-    expect(result).toEqual({ created: 1, updated: 0, skippedLocked: 0 });
+    expect(result).toEqual({ created: 0, updated: 0, skippedLocked: 0, skippedExisting:1 });
     expect((await service.getOrFail(manual.entryId)).imported).toBeUndefined();
-    expect(await service.list()).toHaveLength(2);
+    expect(await service.list()).toHaveLength(1);
   });
 
   it("importInvoices skips and counts a row in a locked month", async () => {

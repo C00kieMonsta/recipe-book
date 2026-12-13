@@ -34,6 +34,7 @@ export interface ImportLedgerResponse {
   created: number;
   updated: number;
   skippedLocked: number;
+  skippedExisting?: number;
   invalid: string[];
 }
 

@@ -285,6 +285,7 @@ export default function LedgerEntryForm(props: LedgerEntryFormProps) {
             })),
           }
         : {}),
+      ...(target?.vatUnallocated && !f.vatLines.length ? { vatUnallocated: true } : {}),
       ...(f.paymentStatus === "unknown" && !f.paid
         ? { paymentStatus: "unknown" as const }
         : {}),

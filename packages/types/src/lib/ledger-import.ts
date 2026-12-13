@@ -10,11 +10,11 @@ export type OdooField = "number" | "date" | "partner" | "untaxed" | "tax" | "tot
 export const ODOO_HEADERS: Record<OdooField, string[]> = {
   number: ["number", "numero", "invoice number", "reference", "name"],
   date: ["date", "invoice date", "invoice/bill date", "date de facturation", "date de facture", "date facture"],
-  partner: ["partner", "customer", "partenaire", "client", "contact"],
-  untaxed: ["untaxed amount", "tax excluded", "untaxed", "montant ht", "montant hors taxes", "hors taxes", "htva", "ht"],
+  partner: ["partner", "customer", "partenaire", "client", "contact", "nom d'affichage du partenaire de la facture"],
+  untaxed: ["untaxed amount", "tax excluded", "untaxed", "montant ht", "montant hors taxes", "hors taxes", "htva", "ht", "montant hors taxes signe dans la devise", "montant ht signe"],
   tax: ["tax", "taxes", "tax amount", "tva", "montant tva", "montant taxes"],
-  total: ["total", "total amount", "tax included", "montant total", "montant tvac", "tvac", "ttc"],
-  status: ["payment status", "payment state", "status", "etat du paiement", "statut de paiement", "statut", "etat"],
+  total: ["total", "total amount", "tax included", "montant total", "montant tvac", "tvac", "ttc", "total signe en devises", "total signe"],
+  status: ["payment status", "payment state", "status", "etat du paiement", "statut de paiement", "statut", "etat", "statut en cours de paiement"],
   paidAt: ["payment date", "paid at", "paid on", "date de paiement", "date de reglement", "date paiement"],
 };
 
@@ -97,15 +97,9 @@ export function nearestVatRate(untaxed: number, tax: number): VatRate {
 const PAID_STATUSES = new Set([
   "paid",
   "paye",
-  "in payment",
-  "en paiement",
-  "partial",
-  "partiel",
-  "partially paid",
-  "partiellement paye",
 ]);
 
-// "paid", "payé", "in_payment", "en paiement", "partial", "partiel" are paid.
+// A partial or pending payment is not a fully paid invoice.
 export function isPaidStatus(s: string | undefined): boolean {
   return s !== undefined && PAID_STATUSES.has(foldAscii(s));
 }
@@ -122,7 +116,11 @@ export function mapOdooRow(
   columns: Partial<Record<OdooField, string>>,
 ): { ok: true; row: ImportLedgerRow } | { ok: false; reason: string } {
   const number = cell(row, columns.number);
-  if (!number) return { ok: false, reason: "numéro manquant" };
+  if (!number || number === "/") return { ok: false, reason: "numéro manquant" };
+  if (/^(?:BILL|RBILL|BREF)\s*[/\-]/i.test(number)) return { ok: false, reason: "facture fournisseur : importer dans Suivi fournisseurs" };
+  const status = foldAscii(cell(row, columns.status));
+  if (["draft", "brouillon", "cancelled", "cancel", "annule"].includes(status)) return { ok: false, reason: "facture non comptabilisée" };
+  const reversed = ["reversed", "extourne"].includes(status);
   const date = parseOdooDate(cell(row, columns.date));
   if (!date) return { ok: false, reason: "date illisible" };
   const untaxed = parseOdooNumber(cell(row, columns.untaxed));
@@ -134,6 +132,7 @@ export function mapOdooRow(
   const vatAmount = round2(totalTvac - htva);
   const taxRead = parseOdooNumber(cell(row, columns.tax));
   const tax = Number.isNaN(taxRead) ? vatAmount : taxRead;
+  const unallocated = !VAT_RATES.some((rate) => Math.abs(htva*rate/100-vatAmount)<=0.020001);
   const partner = cell(row, columns.partner);
   const paidAt = parseOdooDate(cell(row, columns.paidAt));
   const candidate: Record<string, unknown> = {
@@ -143,10 +142,13 @@ export function mapOdooRow(
     htva,
     vatRate: nearestVatRate(htva, tax),
     vatAmount,
+    ...(unallocated ? { vatUnallocated: true } : {}),
     totalTvac,
-    paid: isPaidStatus(cell(row, columns.status) || undefined),
+    paid: !reversed && isPaidStatus(cell(row, columns.status) || undefined),
+    ...(reversed ? { reversed: true } : {}),
+    ...(["partial", "partiel", "partiellement regle", "in payment", "en paiement", "envoye", "sent"].includes(status) ? { paymentStatus: "unknown" } : {}),
   };
-  if (paidAt) candidate.paidAt = paidAt;
+  if (paidAt && candidate.paid) candidate.paidAt = paidAt;
   const parsed = importLedgerRowSchema.safeParse(candidate);
   if (!parsed.success) return { ok: false, reason: parsed.error.issues[0]?.message ?? "ligne invalide" };
   return { ok: true, row: parsed.data };

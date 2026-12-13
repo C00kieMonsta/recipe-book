@@ -62,6 +62,7 @@ const base = {
   vatAmount: money,
   roundingAdjustment: money.optional(),
   vatLines: z.array(ledgerVatLineSchema).min(1).max(4).optional(),
+  vatUnallocated: z.boolean().optional(),
   paymentStatus: z.enum(["unknown", "confirmed"]).optional(),
 };
 
@@ -100,7 +101,6 @@ export const purchaseEntrySchema = z
     odooNumber: z.string().trim().min(1).max(120).optional(),
     supplierReference: z.string().trim().min(1).max(120).optional(),
     supplierStatus: z.enum(["draft", "posted", "paid", "partial"]).optional(),
-    vatUnallocated: z.boolean().optional(),
     supplier: z.string().optional(),
     purchaseItems: z.array(ledgerPurchaseItemSchema).max(1000).optional(),
     personName: z.string().optional(),
@@ -188,17 +188,21 @@ export const importLedgerRowSchema = z
     vatAmount: money,
     roundingAdjustment: money.optional(),
     vatLines: z.array(ledgerVatLineSchema).min(1).max(4).optional(),
+    vatUnallocated: z.boolean().optional(),
     totalTvac: money,
     paid: z.boolean().default(false),
     paidAt: isoDate.optional(),
     prestationType: z.string().optional(),
+    reversed: z.boolean().optional(),
+    paymentStatus: z.enum(["unknown", "confirmed"]).optional(),
   })
   .strict()
   .refine(vatIdentity, "HTVA + TVA doit égaler TVAC")
   .refine(
     vatBreakdownIdentity,
     "La ventilation TVA doit correspondre aux totaux",
-  );
+  )
+  .refine((e) => !e.reversed || (!e.paid && e.totalTvac >= 0 && !e.paidAt), "Une facture extournée n'est pas un paiement");
 export type ImportLedgerRow = z.infer<typeof importLedgerRowSchema>;
 
 export const importLedgerSchema = z

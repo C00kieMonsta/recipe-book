@@ -115,13 +115,13 @@ describe("nearestVatRate", () => {
 });
 
 describe("isPaidStatus", () => {
-  it("recognises paid, in payment and partial in both languages", () => {
+  it("recognises only fully paid invoices in both languages", () => {
     expect(isPaidStatus("Payé")).toBe(true);
     expect(isPaidStatus("paid")).toBe(true);
-    expect(isPaidStatus("in_payment")).toBe(true);
-    expect(isPaidStatus("En paiement")).toBe(true);
-    expect(isPaidStatus("partial")).toBe(true);
-    expect(isPaidStatus("Partiel")).toBe(true);
+    expect(isPaidStatus("in_payment")).toBe(false);
+    expect(isPaidStatus("En paiement")).toBe(false);
+    expect(isPaidStatus("partial")).toBe(false);
+    expect(isPaidStatus("Partiel")).toBe(false);
   });
   it("is false for unpaid, reversed and absent", () => {
     expect(isPaidStatus("not_paid")).toBe(false);
@@ -162,6 +162,14 @@ describe("mapOdooRow", () => {
   });
   it("refuses a row without a number", () => {
     expect(mapOdooRow({ ...base, Numéro: "  " }, columns)).toEqual({ ok: false, reason: "numéro manquant" });
+  });
+  it("reads the signed Odoo export but rejects a supplier bill or draft in sales", () => {
+    const h=["Numéro", "Date de facturation", "Nom d'affichage du partenaire de la facture", "Montant hors taxes signé dans la devise", "Total signé en devises", "Statut en cours de paiement"];
+    const cols=detectOdooColumns(h)!;
+    const row=Object.fromEntries(h.map((x,i)=>[x,["INV/2026/1","2026-01-14","Client", "100","106","Extourné"][i]]));
+    expect(mapOdooRow(row,cols)).toMatchObject({ok:true,row:{label:"Client",reversed:true,paid:false}});
+    expect(mapOdooRow({...row,Numéro:"BILL/2026/1"},cols).ok).toBe(false);
+    expect(mapOdooRow({...row,"Statut en cours de paiement":"Brouillon"},cols).ok).toBe(false);
   });
   it("refuses an unreadable date or amount", () => {
     expect(mapOdooRow({ ...base, "Date de facturation": "hier" }, columns)).toEqual({ ok: false, reason: "date illisible" });

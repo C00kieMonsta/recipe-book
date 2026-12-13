@@ -37,6 +37,7 @@ export interface ImportInvoicesResult {
   created: number;
   updated: number;
   skippedLocked: number;
+  skippedExisting?: number;
 }
 
 // A typed monthly revenue is never an open invoice.
@@ -243,9 +244,13 @@ export class LedgerService {
       this.table,
     )) as unknown as LedgerEntry[];
     const byNumber = new Map<string, LedgerEntry>();
+    const normalizedNumber = (s:string) => s.normalize("NFD").toUpperCase().replace(/[^A-Z0-9]/g,"");
+    const protectedNumbers = new Set<string>();
     for (const e of items) {
-      if (e.book === "ventes" && e.imported === true && e.number)
-        byNumber.set(e.number, e);
+      if(e.book !== "ventes" || !e.number) continue;
+      const n=normalizedNumber(e.number);
+      if(e.imported === true && !byNumber.has(n)) byNumber.set(n,e);
+      else protectedNumbers.add(n);
     }
     const result: ImportInvoicesResult = {
       created: 0,
@@ -254,7 +259,9 @@ export class LedgerService {
     };
     for (const row of rows) {
       const ym = row.date.slice(0, 7);
-      const stored = byNumber.get(row.number);
+      const n=normalizedNumber(row.number);
+      if(protectedNumbers.has(n)){result.skippedExisting=(result.skippedExisting??0)+1;continue;}
+      const stored = byNumber.get(n);
       if (settings.monthCloses?.[ym]?.lockedAt || stored?.locked) {
         result.skippedLocked += 1;
         continue;
@@ -262,7 +269,7 @@ export class LedgerService {
       const now = new Date().toISOString();
       const fields = {
         book: "ventes" as const,
-        kind: "facture" as const,
+        kind: row.totalTvac < 0 ? "note_de_credit" as const : "facture" as const,
         imported: true,
         source: "import_csv" as const,
         number: row.number,
@@ -276,8 +283,11 @@ export class LedgerService {
           ? { roundingAdjustment: row.roundingAdjustment }
           : {}),
         ...(row.vatLines ? { vatLines: row.vatLines } : {}),
+        ...(row.vatUnallocated ? {vatUnallocated:true} : {}),
         totalTvac: row.totalTvac,
         paid: row.paid,
+        ...(row.reversed ? { reversed:true } : {}),
+        ...(row.paymentStatus ? { paymentStatus:row.paymentStatus } : {}),
         updatedAt: now,
       };
       const entry: LedgerEntry = stored
@@ -290,12 +300,15 @@ export class LedgerService {
         : { entryId: randomUUID(), ...fields, createdAt: now };
       if (row.paidAt) entry.paidAt = row.paidAt;
       else delete entry.paidAt;
+      if (!row.reversed) delete entry.reversed;
+      if (!row.vatUnallocated) delete entry.vatUnallocated;
+      if (!row.vatLines && stored && (stored.htva !== row.htva || stored.vatAmount !== row.vatAmount)) delete entry.vatLines;
       if (row.prestationType) entry.prestationType = row.prestationType;
       await this.ddb.put(
         this.table,
         entry as unknown as Record<string, unknown>,
       );
-      byNumber.set(row.number, entry);
+      byNumber.set(n, entry);
       if (stored) result.updated += 1;
       else result.created += 1;
     }
