@@ -10,6 +10,6 @@ import { LedgerService } from "./ledger.service";
   imports: [AuthModule, SettingsModule],
   controllers: [LedgerController, InboxController],
   providers: [LedgerService, InboxService],
-  exports: [LedgerService],
+  exports: [LedgerService, InboxService],
 })
 export class LedgerModule {}

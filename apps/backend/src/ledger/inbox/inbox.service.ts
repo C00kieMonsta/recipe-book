@@ -135,6 +135,17 @@ export class InboxService {
     return { inboxId, name, contentType: file.mimetype, size: file.buffer.length };
   }
 
+  // Read an existing private attachment without changing invoice figures or creating another journal entry.
+  async readPurchaseLines(entryId: string): Promise<ExtractedInvoice> {
+    const entry = await this.ledger.getOrFail(entryId);
+    if (entry.book !== "achats" || !entry.attachment) throw new BadRequestException("PDF de facture fournisseur manquant.");
+    const object = await this.store.get(entry.attachment.key);
+    if (object.body.length > MAX_INBOX_BYTES) throw new BadRequestException("Facture trop volumineuse.");
+    return extractInvoice(await this.client(), this.config.get("OPENAI_MODEL") ?? DEFAULT_OPENAI_MODEL, entryId, {
+      body: object.body, contentType: object.contentType, filename: entry.attachment.name,
+    });
+  }
+
   async extract(inboxId: string): Promise<InboxProposal> {
     const client = await this.client();
     const object = await this.getObject(inboxId);

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import type { Ingredient } from "@packages/types";
 import { DEFAULT_SUPPLIERS, dayMonthLabel, daysBetween, todayYmd } from "@packages/types";
+import { useAuth } from "@/contexts/AuthContext";
 import { api, errorReason } from "@/lib/api";
 import { fmt, fmtUnitPrice } from "@/lib/recipe-helpers";
 import { cn } from "@/lib/utils";
@@ -57,6 +58,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? "s" : ""}`;
 
 export default function IngredientPrices() {
   const navigate = useNavigate();
+  const { canAccessAccounting } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const { toast } = useToast();
   const md = useMediaQuery("(min-width: 768px)");
@@ -266,7 +268,7 @@ export default function IngredientPrices() {
 
   return (
     <div className="mx-auto max-w-doc pb-20 md:pb-0">
-      <Button as={Link} to="/ingredients/prix-en-ligne" variant="default" className="mb-3">Relever les prix en ligne</Button>
+      {canAccessAccounting && <Button as={Link} to="/ingredients/prix-factures" variant="default" className="mb-3">Prix depuis les factures</Button>}
       <PageHeader
         breadcrumb={[{ label: "Ingrédients", to: "/ingredients" }, { label: title }]}
         iconKey="ingredients"

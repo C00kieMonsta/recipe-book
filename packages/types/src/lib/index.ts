@@ -22,3 +22,4 @@ export * from "./ledger-vat";
 export * from "./production-schedule";
 
 export * from "./odoo-purchase-import";
+export * from "./invoice-ingredient-prices";

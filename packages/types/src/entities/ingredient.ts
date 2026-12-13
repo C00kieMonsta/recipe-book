@@ -39,6 +39,8 @@ export const INGREDIENT_STORAGE_LABELS: Record<IngredientStorage, string> = {
 };
 
 export interface Ingredient {
+  priceInvoice?: { sourceId: string; date: string };
+
   storage?: IngredientStorage;
   ingredientId: string;
   name: string;

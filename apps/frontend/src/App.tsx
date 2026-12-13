@@ -15,7 +15,7 @@ import RecipeEditor from "@/pages/admin/RecipeEditor";
 import RecipeCook from "@/pages/admin/RecipeCook";
 import Ingredients from "@/pages/admin/Ingredients";
 import IngredientDuplicates from "@/pages/admin/IngredientDuplicates";
-import SupplierPrices from "@/pages/admin/SupplierPrices";
+import InvoicePrices from "@/pages/admin/InvoicePrices";
 import IngredientPrices from "@/pages/admin/IngredientPrices";
 import Events from "@/pages/admin/Events";
 import EventEditor from "@/pages/admin/EventEditor";
@@ -118,7 +118,8 @@ export default function App() {
         <Route path="/recipes/:id/edit" element={<RecipeEditor />} />
         <Route path="/ingredients" element={<Ingredients />} />
         <Route path="/ingredients/doublons" element={<IngredientDuplicates />} />
-        <Route path="/ingredients/prix-en-ligne" element={<SupplierPrices />} />
+        <Route path="/ingredients/prix-factures" element={<InvoicePrices />} />
+        <Route path="/ingredients/prix-en-ligne" element={<Navigate to="/ingredients/prix-factures" replace />} />
         <Route path="/ingredients/prix" element={<IngredientPrices />} />
         <Route path="/events" element={<Events />} />
         <Route path="/events/new" element={<EventEditor />} />

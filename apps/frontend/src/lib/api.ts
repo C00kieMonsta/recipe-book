@@ -272,13 +272,14 @@ export const api = {
     preview: (items: GroceryListItem[]) => request<import("@packages/types").BarnBasketPreview>("/admin/supplier-baskets/barn/preview", json("POST", { items })),
   },
   supplierPrices: {
-    discover: (body: {ingredientId:string;supplier:import("@packages/types").SupplierPriceLinkInput["supplier"]}) => request<import("@packages/types").SupplierDiscoveryResult>("/admin/supplier-prices/discover",json("POST",body)),
-    accounts: () => request<{supplier:string;configured:boolean}[]>("/admin/supplier-prices/accounts"),
-    testAccount: (supplier:string) => request<{supplier:string;ok:boolean;message:string}>(`/admin/supplier-prices/accounts/${supplier}/test`,json("POST",{})),
     list: () => request<import("@packages/types").SupplierPriceLink[]>("/admin/supplier-prices"),
     save: (body: import("@packages/types").SupplierPriceLinkInput) => request<import("@packages/types").SupplierPriceLink>("/admin/supplier-prices", json("POST",body)),
-    fetch: (id:string) => request<import("@packages/types").SupplierPriceLink>(`/admin/supplier-prices/${id}/fetch`,json("POST",{})),
-    apply: (id:string, body:{expectedPrice:number;expectedUpdatedAt:string}) => request<Ingredient>(`/admin/supplier-prices/${id}/apply`,json("POST",body)),
+  },
+  invoicePrices: {
+    list: () => request<import("@packages/types").InvoicePricePreview>("/admin/invoice-prices"),
+    read: (id: string) => request<import("@packages/types").InvoicePricePreview>(`/admin/invoice-prices/read/${id}`, json("POST",{})),
+    import: (body: {lines: import("@packages/types").InvoicePriceImportLine[]}) => request<import("@packages/types").InvoicePricePreview>("/admin/invoice-prices/import",json("POST",body)),
+    apply: (body: {sourceId:string;fingerprint:string;ingredientId:string;quantity:number;expectedPrice:number;expectedUpdatedAt:string}) => request<Ingredient>("/admin/invoice-prices/apply",json("POST",body)),
   },
   christmasOrders: {
     list: () => request<import("@packages/types").ChristmasOrder[]>("/admin/christmas-orders"),
