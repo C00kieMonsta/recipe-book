@@ -2,10 +2,21 @@ import { useEffect, useMemo, useState } from "react";
 import { CHRISTMAS_PRODUCTS, christmasQuantities, christmasTotal, fmtEur, type ChristmasOrder, type ChristmasOrderInput, type ChristmasOrderStatus } from "@packages/types";
 import { api } from "@/lib/api";
 import { useTopTitle } from "@/components/admin/AdminLayout";
-import { Button, PageHeader, Section } from "@/components/ui";
+import { Button, PageHeader } from "@/components/ui";
 
 const labels: Record<ChristmasOrderStatus, string> = { review: "À vérifier", confirmed: "Confirmée", collected: "Retirée", cancelled: "Annulée" };
 const colors: Record<ChristmasOrderStatus, string> = { review: "bg-amber-100 text-amber-900", confirmed: "bg-green-100 text-green-800", collected: "bg-blue-100 text-blue-800", cancelled: "bg-gray-100 text-gray-700" };
+const shortNames: Record<string, string> = {
+  signature: "Signature", tradition: "Tradition", "foie-gras-300": "Foie gras 300 g",
+  "foie-gras-600": "Foie gras 600 g", "saumon-marine": "Saumon mariné 200 g",
+  "saumon-fume": "Saumon fumé 300 g", croquettes: "Croquettes", huitres: "Huîtres (dz)",
+  gambas: "Gambas", vitello: "Vitello", volaille: "Volaille", biche: "Biche",
+  bar: "Bar", vegetarien: "Végétarien", "buffet-froid": "Buffet froid",
+};
+const pickupMinute = (time: string) => {
+  const match = time.match(/(\d{1,2})\s*[h:]\s*(\d{2})?/i);
+  return match ? Number(match[1]) * 60 + Number(match[2] ?? 0) : 1440;
+};
 const empty = (): ChristmasOrderInput => ({ clientName: "", orderedAt: "", pickupDate: "", pickupTime: "", email: "", phone: "", invoice: "unknown", billingDetails: "", notes: "", status: "review", lines: [] });
 const field = "block w-full rounded border border-border bg-background px-2 py-2 text-sm text-foreground";
 const label = "block text-sm text-muted-foreground";
@@ -22,6 +33,8 @@ export default function ChristmasOrders() {
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [date, setDate] = useState("");
+  const [view, setView] = useState<"departures" | "production">("departures");
+  const [onePagePerDay, setOnePagePerDay] = useState(true);
   const [draft, setDraft] = useState<ChristmasOrderInput | null>(null);
   const [editing, setEditing] = useState<ChristmasOrder | null>(null);
   const [busy, setBusy] = useState(false);
@@ -34,7 +47,7 @@ export default function ChristmasOrders() {
   }
   useEffect(() => { void reload(); }, []);
   const days = useMemo(() => [...new Set(orders.map(o => o.pickupDate))].sort((a, b) => (a || "9999").localeCompare(b || "9999")), [orders]);
-  const visible = useMemo(() => orders.filter(o => (!date || o.pickupDate === date) && (!query || [o.clientName, o.email, o.notes].join(" ").toLowerCase().includes(query.toLowerCase()))).sort((a,b) => (a.pickupDate || "9999").localeCompare(b.pickupDate || "9999") || (a.pickupTime || "zz").localeCompare(b.pickupTime || "zz") || a.clientName.localeCompare(b.clientName)), [orders, date, query]);
+  const visible = useMemo(() => orders.filter(o => (!date || (date === "undated" ? !o.pickupDate : o.pickupDate === date)) && (!query || [o.clientName, o.email, o.notes].join(" ").toLowerCase().includes(query.toLowerCase()))).sort((a,b) => (a.pickupDate || "9999").localeCompare(b.pickupDate || "9999") || pickupMinute(a.pickupTime) - pickupMinute(b.pickupTime) || a.clientName.localeCompare(b.clientName)), [orders, date, query]);
   const active = visible.filter(o => o.status === "confirmed" || o.status === "collected");
   const review = visible.filter(o => o.status === "review");
   const patch = <K extends keyof ChristmasOrderInput>(key: K, value: ChristmasOrderInput[K]) => setDraft(d => d ? { ...d, [key]: value } : d);
@@ -49,16 +62,37 @@ export default function ChristmasOrders() {
     finally { setBusy(false); }
   }
 
-  return <div className="mx-auto max-w-wide print-sheet">
-    <PageHeader title="Commandes Noël 2026" icon="🎄" meta="Menu de Noël · Retrait à Drogenberg 55A, 3090 Overijse" />
+  const displayedDays = days.filter(d => visible.some(o => o.pickupDate === d));
+  return <div className={"christmas-overview mx-auto max-w-wide print-sheet " + (onePagePerDay ? "christmas-page-per-day" : "")}>
+    <style>{`
+      @media print {
+        .christmas-overview { font-size: 10pt; }
+        .christmas-overview h1 { font-size: 18pt; }
+        .christmas-overview table { width: 100%; border-collapse: collapse; }
+        .christmas-overview th, .christmas-overview td { padding: 5px 6px; border-bottom: 1px solid #ccc; vertical-align: top; }
+        .christmas-overview th { text-align: left; }
+        .christmas-overview thead { display: table-header-group; }
+        .christmas-overview tr { break-inside: avoid; }
+        .christmas-overview .christmas-day h2 { break-after: avoid; }
+        .christmas-page-per-day .christmas-day + .christmas-day { break-before: page; }
+        .christmas-overview .christmas-scroll { overflow: visible; }
+        .christmas-overview .christmas-table { min-width: 0; }
+      }
+    `}</style>
+    <PageHeader title="Commandes Noël 2026" icon="🎄" />
     <div className="no-print mb-4 flex flex-wrap gap-2">
       <Button onClick={() => open()}>+ Nouvelle commande</Button>
       <Button variant="default" onClick={() => void reload()}>Actualiser</Button>
-      <Button variant="default" onClick={() => window.print()} disabled={loading || !!draft}>Imprimer l’aperçu</Button>
-      <input className="rounded border border-border bg-background px-2 text-sm" placeholder="Chercher un client" value={query} onChange={e => setQuery(e.target.value)} />
-      <select className="rounded border border-border bg-background px-2 text-sm" value={date} onChange={e => setDate(e.target.value)}>
-        <option value="">Tous les retraits</option>{days.filter(Boolean).map(d => <option key={d} value={d}>{dateLabel(d)}</option>)}
+      <Button variant="default" onClick={() => window.print()} disabled={loading || !!draft}>Imprimer</Button>
+      <input className="rounded border border-border bg-background px-2 text-sm" aria-label="Chercher un client" placeholder="Chercher un client" value={query} onChange={e => setQuery(e.target.value)} />
+      <select aria-label="Jour de départ" className="rounded border border-border bg-background px-2 text-sm" value={date} onChange={e => setDate(e.target.value)}>
+        <option value="">Tous les jours</option>{days.filter(Boolean).map(d => <option key={d} value={d}>{dateLabel(d)}</option>)}<option value="undated">Date à préciser</option>
       </select>
+    </div>
+    <div className="no-print mb-4 flex flex-wrap items-center gap-2">
+      <Button variant={view === "departures" ? "primary" : "default"} aria-pressed={view === "departures"} onClick={() => setView("departures")}>Départs par jour</Button>
+      <Button variant={view === "production" ? "primary" : "default"} aria-pressed={view === "production"} onClick={() => setView("production")}>Totaux à préparer</Button>
+      {view === "departures" && <label className="ml-auto flex items-center gap-2 text-sm"><input type="checkbox" checked={onePagePerDay} onChange={e => setOnePagePerDay(e.target.checked)} />Impression : un jour par page</label>}
     </div>
     {error && <p role="alert" className="no-print mb-3 text-danger">{error}</p>}
     {draft && <section className="no-print mb-6 rounded-lg border border-border p-4">
@@ -86,25 +120,42 @@ export default function ChristmasOrders() {
       <div className="mt-4 flex flex-wrap justify-end gap-2"><strong className="mr-auto">Total catalogue TVAC : {fmtEur(christmasTotal(draft))}</strong><Button variant="default" onClick={() => setDraft(null)}>Annuler</Button><Button disabled={busy || !draft.clientName.trim() || (draft.status === "confirmed" && (!draft.pickupDate || !draft.lines.length))} onClick={() => void save()}>Enregistrer</Button></div>
     </section>}
     {loading ? <p>Chargement…</p> : <>
-      <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-3">
-        <div className="rounded border border-border p-3"><div className="text-sm text-muted-foreground">Commandes confirmées / retirées</div><strong className="text-xl">{active.length}</strong></div>
-        <div className="rounded border border-border p-3"><div className="text-sm text-muted-foreground">À vérifier (hors production)</div><strong className="text-xl">{review.length}</strong></div>
-        <div className="rounded border border-border p-3"><div className="text-sm text-muted-foreground">Total catalogue TVAC confirmé</div><strong className="text-xl">{fmtEur(active.reduce((s,o) => s + christmasTotal(o),0))}</strong></div>
-      </div>
-      <Section title="Production · quantités confirmées par produit">
-        <table className="table w-full text-sm"><thead><tr><th>Produit</th>{days.filter(d => visible.some(o => o.pickupDate === d && active.includes(o))).map(d => <th key={d} className="text-right">{d ? d.slice(8) + "/12" : "?"}</th>)}<th className="text-right">Total</th></tr></thead>
-        <tbody>{CHRISTMAS_PRODUCTS.map(p => <tr key={p.id}><td>{p.name}</td>{days.filter(d => visible.some(o => o.pickupDate === d && active.includes(o))).map(d => <td key={d} className="text-right tabular-nums">{christmasQuantities(active.filter(o => o.pickupDate === d), p.id) || "–"}</td>)}<td className="text-right font-semibold">{christmasQuantities(active, p.id) || "–"}</td></tr>)}</tbody></table>
-      </Section>
-      <Section title="Aperçu des commandes et retraits">
-        {visible.length === 0 && <p className="text-muted-foreground">Aucune commande.</p>}
-        {days.map(d => { const group = visible.filter(o => o.pickupDate === d); return group.length ? <div key={d} className="mb-4"><h3 className="mb-1 mt-3 font-semibold capitalize">{dateLabel(d)} · {group.length} commande(s)</h3>
-          {group.map(o => <article key={o.orderId} className="print-row border-b border-border py-3"><div className="flex flex-wrap items-center justify-between gap-2"><strong>{o.pickupTime || "Heure à préciser"} · {o.clientName}</strong><span className={"rounded px-2 py-0.5 text-sm " + colors[o.status]}>{labels[o.status]}</span><strong>{fmtEur(christmasTotal(o))}</strong></div>
-            <p className="mt-1 text-sm">{o.lines.map(l => l.quantity + " × " + CHRISTMAS_PRODUCTS.find(p => p.id === l.productId)?.name).join(" · ") || "Produits à préciser"}</p>
-            {o.notes && <p className="whitespace-pre-wrap text-sm text-muted-foreground">{o.notes}</p>}
-            <div className="no-print mt-2 flex flex-wrap items-center gap-3 text-sm text-muted-foreground"><span>{[o.email, o.phone].filter(Boolean).join(" · ")}</span><span>Facture : {o.invoice === "yes" ? "Oui" : o.invoice === "no" ? "Non" : "À préciser"}</span>{o.sourceMessageId && <a className="text-primary hover:underline" href={"https://mail.google.com/mail/u/0/#all/" + o.sourceMessageId} target="_blank" rel="noreferrer">Mail source ↗</a>}<Button size="sm" variant="default" onClick={() => open(o)}>Modifier</Button></div>
-          </article>)}
-        </div> : null; })}
-      </Section>
+      <p className="no-print mb-4 text-sm text-muted-foreground">{visible.length} commandes · {active.length} confirmées / retirées · {review.length} à vérifier</p>
+      {view === "departures" ? <>
+        {visible.length === 0 && <p>Aucune commande.</p>}
+        {displayedDays.map(d => {
+          const group = visible.filter(o => o.pickupDate === d);
+          return <section key={d} className="christmas-day mb-6">
+            <h2 className="mb-2 flex items-center gap-3 border-b-2 border-foreground pb-2 text-lg font-semibold capitalize">{dateLabel(d)}<span className="text-sm font-normal text-muted-foreground">{group.length} commandes</span></h2>
+            <div className="christmas-scroll overflow-x-auto">
+              <table className="christmas-table w-full min-w-[640px] text-left text-sm">
+                <thead><tr className="border-b border-border bg-muted"><th scope="col" className="w-24 p-2">Heure</th><th scope="col" className="w-48 p-2">Client</th><th scope="col" className="p-2">Commande</th><th scope="col" className="w-28 p-2">Statut</th><th scope="col" className="w-12 p-2"><span className="sr-only">Contrôle départ</span>✓</th></tr></thead>
+                <tbody>{group.map(o => <tr key={o.orderId} className={"border-b border-border align-top " + (o.status === "cancelled" ? "text-muted-foreground line-through" : "")}>
+                  <td className="p-2 tabular-nums">{o.pickupTime || "À préciser"}</td>
+                  <th scope="row" className="p-2 font-medium">
+                    <button className="no-print text-left hover:underline" onClick={() => open(o)}>{o.clientName}</button>
+                    <span className="hidden print:inline">{o.clientName}</span>
+                    {o.notes && <span className="no-print mt-1 block text-caption font-normal text-muted-foreground">Note · ouvrir</span>}
+                  </th>
+                  <td className="p-2"><div className="flex flex-wrap gap-x-3 gap-y-1">
+                    {o.lines.map(l => <span key={l.productId}><strong className="tabular-nums">{l.quantity} ×</strong> {shortNames[l.productId]}</span>)}
+                    {!o.lines.length && <span>À préciser</span>}
+                  </div></td>
+                  <td className="p-2"><span className={"inline-block whitespace-nowrap rounded px-1.5 py-0.5 " + colors[o.status]}>{labels[o.status]}</span></td>
+                  <td className="p-2 text-center"><span aria-label="Case de contrôle départ" className="inline-block h-4 w-4 border border-foreground" /></td>
+                </tr>)}</tbody>
+              </table>
+            </div>
+          </section>;
+        })}
+      </> : <section>
+        <h2 className="mb-2 text-lg font-semibold">Quantités à préparer</h2>
+        <p className="mb-3 text-sm text-muted-foreground">Commandes confirmées et retirées uniquement.</p>
+        <div className="christmas-scroll overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b border-border bg-muted"><th scope="col" className="p-2">Produit</th>{displayedDays.filter(Boolean).map(d => <th scope="col" key={d} className="p-2 text-right">{d.slice(8)}/12</th>)}<th scope="col" className="p-2 text-right">Total</th></tr></thead>
+          <tbody>{CHRISTMAS_PRODUCTS.filter(p => christmasQuantities(active, p.id) > 0).map(p => <tr key={p.id} className="border-b border-border"><th scope="row" className="p-2 font-medium">{shortNames[p.id]}</th>{displayedDays.filter(Boolean).map(d => <td key={d} className="p-2 text-right tabular-nums">{christmasQuantities(active.filter(o => o.pickupDate === d), p.id) || "–"}</td>)}<td className="p-2 text-right font-semibold">{christmasQuantities(active, p.id)}</td></tr>)}</tbody>
+        </table></div>
+        {!active.length && <p className="mt-3 text-sm text-muted-foreground">Aucune commande confirmée.</p>}
+      </section>}
     </>}
   </div>;
 }
