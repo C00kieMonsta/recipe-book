@@ -576,6 +576,18 @@ describe("EventsService", () => {
       expect(moved.tasks?.find((entry) => entry.preparationId === "pate")).toMatchObject({ date: "2026-05-29", recipeLineId: "a", preparationId: "pate" });
     });
 
+    it("persists availability independently from step completion and dates", async () => {
+      const before = await service.patchLine("e1", "a", { availability: "partial" });
+      expect(before.recipes.find((line) => line.lineId === "a")).toMatchObject({ availability: "partial" });
+      const added = await service.addTask("e1", { label: "Cuire les lentilles", date: "2026-05-30", recipeLineId: "a", isPreparationStep: true, availability: "ready" });
+      const step = added.tasks!.find((task) => task.label === "Cuire les lentilles")!;
+      expect(step).toMatchObject({ availability: "ready", recipeLineId: "a", isPreparationStep: true });
+      const updated = await service.patchTask("e1", step.taskId, { date: "2026-05-31", prepStatus: "done" });
+      expect(updated.tasks?.find((task) => task.taskId === step.taskId)).toMatchObject({ availability: "ready", date: "2026-05-31", prepStatus: "done", recipeLineId: "a", isPreparationStep: true });
+      const unlinked = await service.patchTask("e1", step.taskId, { recipeLineId: null });
+      expect(unlinked.tasks?.find((task) => task.taskId === step.taskId)).not.toHaveProperty("isPreparationStep");
+    });
+
     it("links an existing task to a recipe and can clear the link", async () => {
       const linked = await service.patchTask("e1", "t2", { recipeLineId: "a" });
       expect(linked.tasks?.find((task) => task.taskId === "t2")).toMatchObject({ recipeLineId: "a", recipeId: "r1" });

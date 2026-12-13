@@ -78,7 +78,8 @@ function TaskForm({ onClose, mode, initial, events, people, onSubmit, onDelete }
   const togglePerson = (id: string) =>
     setAssignedTo(assignedTo.includes(id) ? assignedTo.filter((x) => x !== id) : [...assignedTo, id]);
 
-  const title = mode === "create" ? "Nouvelle tâche" : "Modifier la tâche";
+  const isStep = Boolean(initial.recipeLineId);
+  const title = isStep ? (mode === "create" ? "Nouvelle étape de recette" : "Modifier l’étape") : (mode === "create" ? "Nouvelle tâche" : "Modifier la tâche");
   const taskName = trimmed || initial.label;
 
   return (
@@ -97,7 +98,7 @@ function TaskForm({ onClose, mode, initial, events, people, onSubmit, onDelete }
             )}
             <Button variant="default" size="md" onClick={onClose} disabled={busy}>Annuler</Button>
             <Button variant="primary" size="md" onClick={() => void submit()} disabled={!canSubmit}>
-              {mode === "create" ? "Ajouter la tâche" : "Enregistrer"}
+              {mode === "create" ? (isStep ? "Ajouter l’étape" : "Ajouter la tâche") : "Enregistrer"}
             </Button>
           </>
         }

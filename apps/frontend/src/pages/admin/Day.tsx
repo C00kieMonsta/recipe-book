@@ -1,10 +1,10 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { CalendarDays, CheckCircle2, EyeOff, MoreHorizontal, Pencil, Plus, Printer, Share2, ShoppingCart, Trash2, UserPlus, X } from "lucide-react";
-import type { AppEvent, DayItem, Ingredient, Person, PrepLine, PrepStatus, PrepTask, PrestationTypeSetting, Recipe, ScaledIngredient } from "@packages/types";
+import type { AppEvent, DayItem, Ingredient, Person, PrepAvailability, PrepLine, PrepStatus, PrepTask, PrestationTypeSetting, Recipe, ScaledIngredient } from "@packages/types";
 import {
   addDays, calcRecipeCost, checklistCount, completionFields, courseIndex, datesOfIsoWeek, DEFAULT_PRESTATION_TYPES, filterByPerson, fmtQty, fmtTime, groupByPerson, groupByRecipe, isoWeekOf, longDayLabel,
-  courseBucket, courseOf, parseIsoWeek, parseYmd, personName, prepLinesForDate, prepTasksForDate, scaledIngredients, shortDayLabel, shortEventName, weekPlan,
+  courseBucket, courseOf, parseIsoWeek, parseYmd, personName, prepLinesForDate, prepTasksForDate, prepWorkOrder, scaledIngredients, shortDayLabel, shortEventName, weekPlan,
 } from "@packages/types";
 import { api, ApiError, errorReason } from "@/lib/api";
 import { publishAssistantSelection } from "@/lib/assistant-context";
@@ -12,7 +12,7 @@ import { todayIso } from "@/lib/dates";
 import { buildGroceryItems, groceryTitleFor } from "@/lib/grocery";
 import { defaultTaskEventId } from "@/lib/tasks";
 import { readTour, writeTour } from "@/lib/tour-storage";
-import { NEXT_STATUS, plural, prestationLabel, usePlanningData } from "@/lib/use-planning-data";
+import { plural, prestationLabel, usePlanningData } from "@/lib/use-planning-data";
 import { weekSummary, type ChecklistIntent } from "@/lib/week-summary";
 import { useLocalStorage } from "@/hooks/use-local-storage";
 import { useLongPressDrag, type LongPressDragHandlers } from "@/hooks/use-long-press-drag";
@@ -31,12 +31,12 @@ import WeekChecklist from "@/components/admin/WeekChecklist";
 import WeekMeta from "@/components/admin/WeekMeta";
 import PersonChips, { PersonChip } from "@/components/admin/PersonChips";
 import PersonPicker from "@/components/admin/PersonPicker";
-import { Dot, StatusDot, STATUS_LABEL } from "@/components/admin/StatusDot";
+
 import TaskComposer from "@/components/admin/TaskComposer";
 import TaskDialog, { type TaskDialogValue } from "@/components/admin/TaskDialog";
 import {
   ActionMenu, Button, Dialog, FilterButton, FilterChip, FilterGroup, IconButton, Menu, MenuCheck, MenuItem, MenuRadio, MenuSection, MenuSeparator,
-  SectionToggle, SelectPill, StatusControl, Tag, useMenu,
+  SectionToggle, SelectPill, Tag, useMenu,
 } from "@/components/ui";
 import type { ActionMenuItem } from "@/components/ui";
 
@@ -138,8 +138,64 @@ function guardLift(h: LongPressDragHandlers): LongPressDragHandlers {
   };
 }
 
-function doneLast<T extends { prepStatus: PrepStatus }>(items: T[]): T[] {
-  return [...items].sort((a, b) => Number(a.prepStatus === "done") - Number(b.prepStatus === "done"));
+const AVAILABILITY_OPTIONS = [
+  { value: "ready", label: "À commencer", colour: "green" },
+  { value: "partial", label: "En partie possible", colour: "orange" },
+  { value: "blocked", label: "Attendre les courses", colour: "red" },
+  { value: "unknown", label: "À vérifier", colour: "gray" },
+] as const;
+const AVAILABILITY_BORDER: Record<PrepAvailability, string> = {
+  ready: "border-l-4 border-l-green-600",
+  partial: "border-l-4 border-l-orange-500",
+  blocked: "border-l-4 border-l-red-600",
+  unknown: "border-l-4 border-l-transparent",
+};
+
+function AvailabilityControl({ value = "unknown", onChange, name, inherited = false }: {
+  value?: PrepAvailability; onChange: (value: PrepAvailability) => void; name: string; inherited?: boolean;
+}) {
+  const selected = AVAILABILITY_OPTIONS.find((option) => option.value === value) ?? AVAILABILITY_OPTIONS[3];
+  return (
+    <>
+      <span className="hidden print:inline"><Tag colour={selected.colour}>{selected.label}</Tag></span>
+      <span className="no-print inline-flex">
+        {inherited ? <Tag colour={selected.colour} title="Disponibilité héritée de la recette">{selected.label}</Tag> :
+          <SelectPill value={value} options={[...AVAILABILITY_OPTIONS]} onChange={(v) => onChange(v as PrepAvailability)}
+            aria-label={`Disponibilité · ${name} · ${selected.label}`} title="Disponibilité des ingrédients" />}
+      </span>
+    </>
+  );
+}
+
+function CompletionCheck({ name, status, onChange }: { name: string; status: PrepStatus; onChange: (status: PrepStatus) => void }) {
+  return (
+    <label className={`relative z-10 flex min-h-9 min-w-9 shrink-0 items-center justify-center cursor-pointer touch:min-h-11 touch:min-w-11${status === "done" ? " text-muted-foreground" : ""}`} title={status === "done" ? "Marquer à faire" : "Marquer terminé"}>
+      <input type="checkbox" className="h-5 w-5 cursor-pointer accent-slate-600" checked={status === "done"}
+        aria-label={`Terminé · ${name}`} onChange={(e) => onChange(e.target.checked ? "done" : "todo")} />
+    </label>
+  );
+}
+
+function MorningGuide({ items }: { items: DayItem[] }) {
+  const remaining = items.filter((item) => item.prepStatus !== "done");
+  return (
+    <section aria-label="Ordre de travail" className="mt-4 rounded-lg border border-divider bg-background p-3">
+      <h3 className="font-semibold">Par quoi commencer ?</h3>
+      <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
+        {AVAILABILITY_OPTIONS.map((option) => {
+          const count = remaining.filter((item) => (item.availability ?? "unknown") === option.value).length;
+          return <div key={option.value} className={`min-w-0 rounded border border-divider px-3 py-2 ${AVAILABILITY_BORDER[option.value]}`}>
+            <span className="block font-semibold tabular-nums">{count} <Tag colour={option.colour}>{option.label}</Tag></span>
+            <span className="mt-1 block text-sm text-muted-foreground">{({
+              ready: "Tous les ingrédients sont là.", partial: "Faire uniquement les étapes prêtes.",
+              blocked: "Ne rien commencer.", unknown: "Confirmer les ingrédients d’abord.",
+            })[option.value]}</span>
+          </div>;
+        })}
+      </div>
+      <p className="mt-2 text-sm text-muted-foreground">Cochez une préparation quand elle est terminée. La couleur indique la disponibilité, pas l’avancement.</p>
+    </section>
+  );
 }
 
 function mergedStatus(items: { prepStatus: PrepStatus }[]): PrepStatus {
@@ -300,7 +356,7 @@ export default function Day() {
   const recipePortionsById = useMemo(() => new Map(recipes.map((r) => [r.recipeId, r.portions || 1])), [recipes]);
 
   const visible = useCallback(
-    <T extends { prepStatus: PrepStatus }>(ls: T[]): T[] => doneLast(hideDone ? ls.filter((l) => l.prepStatus !== "done") : ls),
+    <T extends DayItem>(ls: T[]): T[] => [...(hideDone ? ls.filter((l) => l.prepStatus !== "done") : ls)].sort((a, b) => prepWorkOrder(a) - prepWorkOrder(b)),
     [hideDone],
   );
 
@@ -458,6 +514,15 @@ export default function Day() {
     }
   }, [patchLine, patchTask, writeError]);
 
+  const setAvailability = async (eventId: string, lineId: string, availability: PrepAvailability, taskId?: string) => {
+    try {
+      if (taskId) await patchTask(eventId, taskId, { availability });
+      else await patchLine(eventId, lineId, { availability });
+    } catch (e) {
+      writeError(e, eventId, "Erreur lors de la mise à jour de la disponibilité");
+    }
+  };
+
   const setAllStatus = async (ls: DayItem[], status: PrepStatus) => {
     for (const l of ls) if (l.prepStatus !== status) await setStatus(l, status);
   };
@@ -537,6 +602,9 @@ export default function Day() {
   const openCreateTask = () => {
     setTaskDialog({ mode: "create", eventId: defaultEventId, initial: { label: "", date: safeDate, eventId: defaultEventId, assignedTo: [], notes: "" } });
   };
+  const openAddStep = (eventId: string, lineId: string) => {
+    setTaskDialog({ mode: "create", eventId, initial: { label: "", date: safeDate, eventId, assignedTo: [], notes: "", recipeLineId: lineId } });
+  };
   const openEditTask = (task: PrepTask) => {
     setTaskDialog({
       mode: "edit",
@@ -552,13 +620,13 @@ export default function Day() {
     try {
       if (taskDialog.mode === "create") {
         await addTask(eventId, {
-          ...(value.recipeLineId ? { recipeLineId: value.recipeLineId } : {}),
+          ...(value.recipeLineId ? { recipeLineId: value.recipeLineId, ...(taskDialog.initial.recipeLineId ? { isPreparationStep: true } : {}) } : {}),
           label: value.label,
           date: value.date,
           ...(value.assignedTo.length ? { assignedTo: value.assignedTo } : {}),
           ...(value.notes ? { notes: value.notes } : {}),
         });
-        toast({ title: "Tâche ajoutée" });
+        toast({ title: taskDialog.initial.recipeLineId ? "Étape ajoutée" : "Tâche ajoutée" });
       } else if (taskDialog.taskId) {
         const patch = { label: value.label, date: value.date, assignedTo: value.assignedTo, notes: value.notes, recipeLineId: value.recipeLineId };
         if (eventId === taskDialog.eventId) await patchTask(eventId, taskDialog.taskId, patch);
@@ -730,13 +798,27 @@ export default function Day() {
 
   const eventLabel = (ev: AppEvent) => `${shortEventName(ev, ev.clientId ? clientById.get(ev.clientId) : undefined)} · ${shortDayLabel(ev.date)}`;
   const dialogCandidates = [...weekEvents];
-  if (taskDialog?.mode === "edit" && !dialogCandidates.some((event) => event.eventId === taskDialog.eventId)) {
+  if (taskDialog && !dialogCandidates.some((event) => event.eventId === taskDialog.eventId)) {
     const own = eventById.get(taskDialog.eventId);
     if (own) dialogCandidates.push(own);
   }
   const dialogEvents = dialogCandidates.map((ev) => ({ eventId: ev.eventId, label: eventLabel(ev), recipes: ev.recipes.map((line) => ({ lineId: line.lineId, name: recipeById.get(line.recipeId)?.name ?? line.recipeId })) }));
   const dialogTaskId = taskDialog?.mode === "edit" ? taskDialog.taskId : undefined;
   const dialogEventId = taskDialog?.eventId ?? "";
+
+  const stepsFor = (eventId: string, lineId: string) =>
+    (eventById.get(eventId)?.tasks ?? []).filter((task) => task.recipeLineId === lineId);
+  const stageMeta = (eventId: string, lineId: string) => {
+    const steps = stepsFor(eventId, lineId);
+    const elsewhere = [...new Set(steps.map((step) => step.date))].filter((date) => date !== safeDate).sort();
+    return (
+      <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+        {steps.length > 0 && <span className="text-muted-foreground">{steps.filter((step) => step.prepStatus === "done").length}/{steps.length} étapes terminées</span>}
+        {elsewhere.map((date) => <Link key={date} to={dayUrl(date)} state={location.state} className="text-primary underline" title={longDayLabel(date)}>{shortDayLabel(date)}</Link>)}
+        <Button size="sm" variant="ghost" icon={<Plus />} className="no-print text-primary" onClick={() => openAddStep(eventId, lineId)}>Ajouter une étape</Button>
+      </span>
+    );
+  };
 
   const renderItems = (groupItems: DayItem[], byEvent: boolean, assignable: boolean) => {
     const result: ReactNode[] = [];
@@ -763,7 +845,21 @@ export default function Day() {
             rendered.add(itemKey(root));
             result.push(renderItem(root, secondOf(root, byEvent), assignable));
           }
-          if (!root) result.push(<li key={`heading:${item.eventId}:${line.lineId}`} className="mt-2 px-2 py-1 font-medium">{recipeById.get(line.recipeId)?.name ?? line.recipeId}<span className="ml-2 text-sm font-normal text-muted-foreground">{line.portions} portions</span></li>);
+          if (!root) {
+            const recipeName = recipeById.get(line.recipeId)?.name ?? line.recipeId;
+            const allDone = stepsFor(item.eventId, line.lineId).every((step) => step.prepStatus === "done");
+            result.push(
+              <li key={`heading:${item.eventId}:${line.lineId}`} className={`mt-3 rounded px-3 py-2 ${AVAILABILITY_BORDER[allDone ? "unknown" : line.availability ?? "unknown"]}`}>
+                <Link to={`/events/${item.eventId}/lines/${line.lineId}`} state={{ from: here }} className="font-semibold hover:underline">{recipeName}</Link>
+                <span className="ml-2 text-sm text-muted-foreground">{line.portions} portions</span>
+                <div className="flex flex-wrap items-center gap-x-3">
+                  {allDone ? <Tag colour="gray">Terminé</Tag> :
+                    <AvailabilityControl name={recipeName} value={line.availability} onChange={(v) => void setAvailability(item.eventId, line.lineId, v)} />}
+                  {stageMeta(item.eventId, line.lineId)}
+                </div>
+              </li>,
+            );
+          }
           for (const task of siblings) {
             rendered.add(itemKey(task));
             result.push(renderItem(task, secondOf(task, byEvent), assignable));
@@ -780,7 +876,7 @@ export default function Day() {
   // Second line of a row: the category in "Événement" mode, the event first elsewhere.
   const secondOf = (item: DayItem, byEvent: boolean): string => {
     if (item.kind === "task") {
-      return [byEvent ? "Tâche" : `${item.clientName ?? item.eventName} · tâche`, item.notes].filter(Boolean).join(" · ");
+      return [byEvent ? (item.recipeLineId ? "Étape" : "Tâche") : `${item.clientName ?? item.eventName} · ${item.recipeLineId ? "étape" : "tâche"}`, item.notes].filter(Boolean).join(" · ");
     }
     const parts = byEvent
       ? [item.course, item.notes]
@@ -810,7 +906,8 @@ export default function Day() {
           from={here}
           second={second}
           onStatus={(s) => setStatus(item, s)}
-          onCycle={() => setStatus(item, NEXT_STATUS[item.prepStatus])}
+          onAvailability={(v) => void setAvailability(item.eventId, item.lineId, v)}
+          stepMeta={stageMeta(item.eventId, item.lineId)}
           onAssign={onAssign}
           days={weekDates}
           onMove={(d) => moveItem(item, d)}
@@ -825,7 +922,11 @@ export default function Day() {
         people={people}
         second={second}
         onStatus={(s) => setStatus(item, s)}
-        onCycle={() => setStatus(item, NEXT_STATUS[item.prepStatus])}
+        onAvailability={(v) => void setAvailability(item.eventId, item.recipeLineId ?? "", v, item.taskId)}
+        displayLabel={(() => {
+          const prefix = item.recipeId && recipeById.get(item.recipeId)?.name;
+          return prefix && item.label.startsWith(`${prefix} · `) ? item.label.slice(prefix.length + 3) : item.label;
+        })()}
         onAssign={onAssign}
         onEdit={() => openEditTask(item)}
         onDelete={() => setConfirmTask(item)}
@@ -1093,6 +1194,7 @@ export default function Day() {
       <div className="mt-3 max-w-doc cols:min-h-screen">
         <h2 className="text-h3 print:text-h1">{title}</h2>
         <p className="mt-1 text-sm text-muted-foreground tabular-nums">{meta}</p>
+        {!loading && !error && items.some((item) => item.prepStatus !== "done") && <MorningGuide items={items} />}
         {loading && (
           <p className="mt-6 text-sm text-muted-foreground">Chargement…</p>
         )}
@@ -1191,8 +1293,8 @@ export default function Day() {
                   Rien ce jour.
                 </p>
               ) : mode === "recette" && group.key !== TASKS_KEY ? (
-                <RecipeGroupBody group={group} lines={group.lines.filter(isLine)} people={people} ingredientById={ingredientById} prepUrl={prepUrl} from={here} onStatus={(s) => setAllStatus(group.lines, s)}>
-                  <ul>{renderItems(group.lines.filter((item) => item.kind === "task"), false, true)}</ul>
+                <RecipeGroupBody group={group} lines={group.lines.filter(isLine)} ingredientById={ingredientById} onStatus={(s) => setAllStatus(group.lines, s)}>
+                  <ul>{renderItems(group.lines, false, true)}</ul>
                 </RecipeGroupBody>
               ) : (
                 <ul>
@@ -1370,25 +1472,26 @@ interface LineRowProps extends RowLiftProps {
   from: string;
   second: string;
   onStatus: (s: PrepStatus) => void;
-  onCycle: () => void;
+  onAvailability: (value: PrepAvailability) => void;
+  stepMeta: ReactNode;
   onAssign?: (next: string[]) => void;
   days: string[];
   onMove: (date: string) => void;
 }
 
 // One prep line: the pill on pointer screens, the dot on touch; the whole row links to the fiche.
-function LineRow({ line, people, to, from, second, onStatus, onCycle, onAssign, days, onMove, liftHandlers, lifted, moveOpen, onMoveClose, draggable, onNativeDragStart, onNativeDragEnd }: LineRowProps) {
+function LineRow({ line, people, to, from, second, onStatus, onAvailability, stepMeta, onAssign, days, onMove, liftHandlers, lifted, moveOpen, onMoveClose, draggable, onNativeDragStart, onNativeDragEnd }: LineRowProps) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const isDone = line.prepStatus === "done";
-  const assign: ActionMenuItem[] = onAssign ? [{ label: "Assigner", icon: <UserPlus />, onClick: () => setPickerOpen(true) }] : [];
+  const assign: ActionMenuItem[] = [
+    ...(onAssign ? [{ label: "Assigner", icon: <UserPlus />, onClick: () => setPickerOpen(true) }] : []),
+    { label: "Marquer en cours", onClick: () => onStatus("doing") },
+  ];
   return (
-    <li {...liftHandlers} draggable={draggable || undefined} onDragStart={onNativeDragStart} onDragEnd={onNativeDragEnd} className={`group relative flex min-h-9 touch-pan-y items-center gap-2 rounded px-2 hover:bg-hover touch:min-h-11 ${draggable ? "cursor-grab" : ""} ${isDone ? "text-muted-foreground" : ""} ${lifted ? "opacity-40" : ""}`}>
-      <div className={`no-print ${ABOVE} hidden w-[108px] shrink-0 pointer:block`}>
-        <StatusControl value={line.prepStatus} onChange={onStatus} />
-      </div>
-      <StatusDot className={`no-print ${ABOVE} -ml-2 pointer:hidden`} value={line.prepStatus} onCycle={onCycle} />
-      <span className="hidden print:inline-block"><Dot status={line.prepStatus} /></span>
-      <Link to={to} state={{ from }} draggable={false} className="flex min-h-9 min-w-0 flex-1 items-center py-1 before:absolute before:inset-0 before:rounded touch:min-h-11">
+    <li {...liftHandlers} draggable={draggable || undefined} onDragStart={onNativeDragStart} onDragEnd={onNativeDragEnd} className={`group relative flex min-h-9 touch-pan-y items-center gap-2 rounded px-2 hover:bg-hover touch:min-h-11 ${AVAILABILITY_BORDER[isDone ? "unknown" : line.availability ?? "unknown"]} ${draggable ? "cursor-grab" : ""} ${isDone ? "text-muted-foreground" : ""} ${lifted ? "opacity-40" : ""}`}>
+      <CompletionCheck name={line.recipeName} status={line.prepStatus} onChange={onStatus} />
+      <div className="min-w-0 flex-1 py-1">
+      <Link to={to} state={{ from }} draggable={false} className="block min-w-0 before:absolute before:inset-0 before:rounded">
         <span className="min-w-0 flex-1">
           <span className="block text-base">{line.recipeName}</span>
           {second && (
@@ -1396,6 +1499,12 @@ function LineRow({ line, people, to, from, second, onStatus, onCycle, onAssign, 
           )}
         </span>
       </Link>
+      <div className={`${ABOVE} flex flex-wrap items-center gap-x-2`}>
+        {isDone ? <Tag colour="gray">Terminé</Tag> : <AvailabilityControl name={line.recipeName} value={line.availability} onChange={onAvailability} />}
+        {line.prepStatus === "doing" && <Tag colour="blue">En cours</Tag>}
+        {stepMeta}
+      </div>
+      </div>
       {onAssign ? (
         <ItemAssign item={line} people={people} open={pickerOpen} onOpen={() => setPickerOpen(true)} onClose={() => setPickerOpen(false)} onChange={onAssign} title="Assigner la ligne" />
       ) : (
@@ -1412,7 +1521,8 @@ interface TaskRowProps extends RowLiftProps {
   people: Person[];
   second: string;
   onStatus: (s: PrepStatus) => void;
-  onCycle: () => void;
+  onAvailability: (value: PrepAvailability) => void;
+  displayLabel: string;
   onAssign?: (next: string[]) => void;
   onEdit: () => void;
   onDelete: () => void;
@@ -1421,24 +1531,22 @@ interface TaskRowProps extends RowLiftProps {
 }
 
 // One task: same row as a line without portions; the whole row opens the edit dialog.
-function TaskRow({ task, people, second, onStatus, onCycle, onAssign, onEdit, onDelete, days, onMove, liftHandlers, lifted, moveOpen, onMoveClose, draggable, onNativeDragStart, onNativeDragEnd }: TaskRowProps) {
+function TaskRow({ task, people, second, onStatus, onAvailability, displayLabel, onAssign, onEdit, onDelete, days, onMove, liftHandlers, lifted, moveOpen, onMoveClose, draggable, onNativeDragStart, onNativeDragEnd }: TaskRowProps) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const isDone = task.prepStatus === "done";
   const after: ActionMenuItem[] = [
     ...(onAssign ? [{ label: "Assigner", icon: <UserPlus />, onClick: () => setPickerOpen(true) } as ActionMenuItem] : []),
+    { label: "Marquer en cours", onClick: () => onStatus("doing") },
     { kind: "separator" },
     { label: "Supprimer", icon: <Trash2 />, variant: "danger", onClick: onDelete },
   ];
   return (
-    <li {...liftHandlers} draggable={draggable || undefined} onDragStart={onNativeDragStart} onDragEnd={onNativeDragEnd} className={`group relative flex min-h-9 touch-pan-y items-center gap-2 rounded px-2 hover:bg-hover touch:min-h-11 ${task.recipeLineId ? "ml-4 border-l border-divider" : ""} ${draggable ? "cursor-grab" : ""} ${isDone ? "text-muted-foreground" : ""} ${lifted ? "opacity-40" : ""}`}>
-      <div className={`no-print ${ABOVE} hidden w-[108px] shrink-0 pointer:block`}>
-        <StatusControl value={task.prepStatus} onChange={onStatus} />
-      </div>
-      <StatusDot className={`no-print ${ABOVE} -ml-2 pointer:hidden`} value={task.prepStatus} onCycle={onCycle} />
-      <span className="hidden print:inline-block"><Dot status={task.prepStatus} /></span>
-      <button type="button" onClick={onEdit} title={task.label} className="flex min-h-9 min-w-0 flex-1 items-center py-1 text-left before:absolute before:inset-0 before:rounded touch:min-h-11">
+    <li {...liftHandlers} draggable={draggable || undefined} onDragStart={onNativeDragStart} onDragEnd={onNativeDragEnd} className={`group relative flex min-h-9 touch-pan-y items-center gap-2 rounded px-2 hover:bg-hover touch:min-h-11 ${task.recipeLineId ? "ml-5" : ""} ${AVAILABILITY_BORDER[isDone ? "unknown" : task.availability ?? "unknown"]} ${draggable ? "cursor-grab" : ""} ${isDone ? "text-muted-foreground" : ""} ${lifted ? "opacity-40" : ""}`}>
+      <CompletionCheck name={displayLabel} status={task.prepStatus} onChange={onStatus} />
+      <div className="min-w-0 flex-1 py-1">
+      <button type="button" onClick={onEdit} title={displayLabel} className="block w-full text-left before:absolute before:inset-0 before:rounded">
         <span className="min-w-0 flex-1">
-          <span className="block text-base">{task.label}
+          <span className="block text-base">{displayLabel}
             {task.scheduledStart && task.scheduledEnd ? (
               <span className="ml-2 text-sm text-muted-foreground">
                 {task.scheduledStart} à {task.scheduledEnd}
@@ -1450,6 +1558,13 @@ function TaskRow({ task, people, second, onStatus, onCycle, onAssign, onEdit, on
           )}
         </span>
       </button>
+      <div className={`${ABOVE} flex flex-wrap items-center gap-x-2`}>
+        {isDone ? <Tag colour="gray">Terminé</Tag> :
+          <AvailabilityControl name={displayLabel} value={task.availability} inherited={task.availabilityInherited} onChange={onAvailability} />}
+        {task.prepStatus === "doing" && <Tag colour="blue">En cours</Tag>}
+        {task.recipeLineId && <Button className="no-print text-muted-foreground" variant="ghost" size="sm" icon={<CalendarDays />} onClick={onEdit}>Changer de jour</Button>}
+      </div>
+      </div>
       {onAssign ? (
         <ItemAssign item={task} people={people} open={pickerOpen} onOpen={() => setPickerOpen(true)} onClose={() => setPickerOpen(false)} onChange={onAssign} title="Assigner la tâche" />
       ) : (
@@ -1498,14 +1613,11 @@ interface RecipeGroupBodyProps {
   children?: ReactNode;
   group: Group;
   lines: PrepLine[];
-  people: Person[];
   ingredientById: Map<string, Ingredient>;
-  prepUrl: (l: PrepLine) => string;
-  from: string;
   onStatus: (s: PrepStatus) => void;
 }
 
-function RecipeGroupBody({ group, lines, people, ingredientById, prepUrl, from, onStatus, children }: RecipeGroupBodyProps) {
+function RecipeGroupBody({ group, lines, ingredientById, onStatus, children }: RecipeGroupBodyProps) {
   const merged = mergedStatus(group.lines);
   const total = group.total ?? lines.reduce((n, l) => n + l.portions, 0);
   const scaled = group.recipe ? scaledIngredients(group.recipe, [{ portions: total }], ingredientById) : [];
@@ -1514,34 +1626,9 @@ function RecipeGroupBody({ group, lines, people, ingredientById, prepUrl, from, 
   return (
     <div className={isDone ? "text-muted-foreground" : ""}>
       <div className="no-print mt-1 flex items-center gap-2 text-sm text-muted-foreground">
-        <span>Statut</span>
-        <StatusControl value={merged} onChange={onStatus} />
+        <CompletionCheck name={`Toutes les préparations · ${group.title}`} status={merged} onChange={onStatus} />
+        <span>Tout terminer</span>
       </div>
-      <ul className="mt-2">
-        {lines.map((line) => (
-          <li key={line.lineId}>
-            <Link to={prepUrl(line)} state={{ from }} className="flex min-h-9 items-center gap-2 rounded px-2 text-sm hover:bg-hover touch:min-h-11 touch:text-base">
-              <Dot status={line.prepStatus} />
-              <span className="min-w-0 flex-1">
-                {line.clientName ?? line.eventName}
-                {line.moved && (
-                  <span className="text-muted-foreground">
-                    {" "}
-                    · pour {shortDayLabel(line.eventDate)}</span>
-                )}
-                <span className="text-muted-foreground">
-                  {" "}
-                  · {STATUS_LABEL[line.prepStatus]}</span>
-                {line.notes && (
-                  <span className="block text-sm text-muted-foreground">{line.notes}</span>
-                )}
-              </span>
-              <PersonChips personIds={line.assignedTo} people={people} size="sm" inherited={!line.ownAssignment} />
-              <span className="shrink-0 tabular-nums">{line.portions}</span>
-            </Link>
-          </li>
-        ))}
-      </ul>
       {children}
       {group.recipe && (
         <>

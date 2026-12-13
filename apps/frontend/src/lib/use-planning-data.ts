@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { AddEventTaskRequest, AppEvent, AppSettings, Client, GroceryList, Ingredient, LedgerEntry, PatchEventTaskRequest, Person, PrepPriority, PrepStatus, Recipe, WeekDay } from "@packages/types";
+import type { AddEventTaskRequest, AppEvent, AppSettings, Client, GroceryList, Ingredient, LedgerEntry, PatchEventTaskRequest, Person, PrepAvailability, PrepPriority, PrepStatus, Recipe, WeekDay } from "@packages/types";
 import { DEFAULT_COURSES } from "@packages/types";
 import { api, ApiError, type EventInput } from "@/lib/api";
 import { useAssistantApplied } from "@/hooks/use-assistant-applied";
 
 export interface LinePatch {
   prepStatus?: PrepStatus;
+  availability?: PrepAvailability;
   priority?: PrepPriority;
   portions?: number;
   notes?: string;

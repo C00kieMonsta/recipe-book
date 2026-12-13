@@ -1,5 +1,5 @@
 import type { Client } from "../entities/client";
-import type { AppEvent, EventRecipeLine, EventTask, PrepStatus } from "../entities/event";
+import type { AppEvent, EventRecipeLine, EventTask, PrepAvailability, PrepStatus } from "../entities/event";
 import type { VatRate } from "../entities/ledger";
 import type { Recipe } from "../entities/recipe";
 import type { Person } from "../entities/settings";
@@ -296,7 +296,7 @@ export function tasksOn(event: Pick<AppEvent, "tasks">, date: string): EventTask
 export function scheduledRecipeLines(event: Pick<AppEvent, "recipes" | "tasks">): EventRecipeLine[] {
   const decomposedIds = new Set(
     tasksOf(event)
-      .filter((task) => task.recipeLineId && task.preparationId)
+      .filter((task) => task.recipeLineId && (task.preparationId || task.isPreparationStep))
       .map((task) => task.recipeLineId as string),
   );
   return event.recipes.filter((line) => !decomposedIds.has(line.lineId));
@@ -338,6 +338,7 @@ export interface PrepLine {
   portions: number;
   course: string;
   prepStatus: PrepStatus;
+  availability?: PrepAvailability;
   // The prep day, which is the event day unless the line was moved.
   date: string;
   eventDate: string;
@@ -349,6 +350,8 @@ export interface PrepLine {
 }
 
 export interface PrepTask {
+  availabilityInherited?: boolean;
+  isPreparationStep?: boolean;
   recipeLineId?: string;
   recipeId?: string;
   preparationId?: string;
@@ -362,6 +365,7 @@ export interface PrepTask {
   taskId: string;
   label: string;
   prepStatus: PrepStatus;
+  availability?: PrepAvailability;
   date: string;
   eventDate: string;
   moved: boolean;
@@ -407,6 +411,7 @@ function toPrepLine(
     portions: line.portions,
     course: courseBucket(courseOf(line, recipe), courses),
     prepStatus: line.prepStatus ?? "todo",
+    availability: line.availability,
     date,
     eventDate,
     moved: date !== eventDate,
@@ -416,7 +421,24 @@ function toPrepLine(
   };
 }
 
+/** A recipe declared fully ready or blocked applies to every step. During partial availability,
+ * each step must be checked independently: never assume ingredients are present. */
+export function stepAvailability(
+  task: Pick<EventTask, "availability">,
+  line?: Pick<EventRecipeLine, "availability">,
+): { availability: PrepAvailability; availabilityInherited: boolean } {
+  const parent = line?.availability;
+  if (parent === "ready" || parent === "blocked") return { availability: parent, availabilityInherited: true };
+  return { availability: task.availability ?? "unknown", availabilityInherited: false };
+}
+
+export function prepWorkOrder(item: { prepStatus: PrepStatus; availability?: PrepAvailability }): number {
+  if (item.prepStatus === "done") return 4;
+  return ({ ready: 0, partial: 1, unknown: 2, blocked: 3 })[item.availability ?? "unknown"];
+}
+
 function toPrepTask(event: AppEvent, task: EventTask, clientById: ClientLookup): PrepTask {
+  const line = event.recipes.find((line) => line.lineId === task.recipeLineId);
   const eventDate = event.date.slice(0, 10);
   return {
     kind: "task",
@@ -430,6 +452,8 @@ function toPrepTask(event: AppEvent, task: EventTask, clientById: ClientLookup):
     recipeLineId: task.recipeLineId,
     recipeId: task.recipeId,
     preparationId: task.preparationId,
+    isPreparationStep: task.isPreparationStep,
+    ...stepAvailability(task, line),
     label: task.label,
     prepStatus: task.prepStatus ?? "todo",
     date: task.date,

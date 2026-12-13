@@ -281,6 +281,7 @@ export class EventsService {
     if (!task.recipeLineId) {
       delete linked.recipeId;
       delete linked.preparationId;
+      delete linked.isPreparationStep;
       return linked;
     }
     const line = event.recipes.find((line) => line.lineId === task.recipeLineId);

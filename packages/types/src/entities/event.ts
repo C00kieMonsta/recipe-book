@@ -52,6 +52,8 @@ export interface EventAttachment {
 
 export type PrepStatus = "todo" | "doing" | "done";
 export type PrepPriority = 1 | 2 | 3;
+export const PREP_AVAILABILITIES = ["unknown", "ready", "partial", "blocked"] as const;
+export type PrepAvailability = (typeof PREP_AVAILABILITIES)[number];
 
 export interface EventRecipeLine {
   // Filled by EventsService on every read and write.
@@ -61,6 +63,8 @@ export interface EventRecipeLine {
   course?: string;
   notes?: string;
   prepStatus?: PrepStatus;
+  // Ingredient availability, independent of completion. Missing means not yet verified.
+  availability?: PrepAvailability;
   priority?: PrepPriority;
   // YYYY-MM-DD, the day the line is prepared. Absent = the event day. Never stored equal to the event day.
   prepDate?: string;
@@ -77,6 +81,8 @@ export interface EventTask {
   // YYYY-MM-DD, the day the task is done.
   date: string;
   prepStatus?: PrepStatus;
+  // Ingredient availability, independent of completion. Missing means not yet verified.
+  availability?: PrepAvailability;
   priority?: PrepPriority;
   notes?: string;
   // personIds; absent or [] inherits the event.
@@ -85,6 +91,8 @@ export interface EventTask {
   recipeLineId?: string;
   recipeId?: string;
   preparationId?: string;
+  // A manually planned stage replaces the parent card in the work plan, like a template stage.
+  isPreparationStep?: boolean;
 }
 
 export type ExtraCostKind =

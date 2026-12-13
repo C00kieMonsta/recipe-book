@@ -36,6 +36,8 @@ import {
   scheduledRecipeLines,
   prepLinesForDate,
   prepTasksForDate,
+  prepWorkOrder,
+  stepAvailability,
   pricePerGuestOf,
   recipeCategoryOf,
   revenueLinesTotal,
@@ -199,6 +201,27 @@ describe("prepLinesForDate", () => {
     });
     expect(prepLinesForDate([decomposed], recipeById, clientById, DEFAULT_COURSES, "2026-10-17")).toEqual([]);
     expect(prepTasksForDate([decomposed], clientById, "2026-10-17").map((task) => task.taskId)).toEqual(["prep-finish"]);
+  });
+
+  it("splits manual recipe steps by day and uses the parent colour only when fully ready or blocked", () => {
+    const ev = event({
+      eventId: "salad", date: "2026-10-17",
+      recipes: [line("quiche", { lineId: "salad", availability: "partial" })],
+      tasks: [
+        { taskId: "lentils", label: "Cuire les lentilles", recipeLineId: "salad", date: "2026-10-16", isPreparationStep: true, availability: "ready" },
+        { taskId: "cauliflower", label: "Cuire le chou-fleur", recipeLineId: "salad", date: "2026-10-16", isPreparationStep: true },
+        { taskId: "assemble", label: "Assembler", recipeLineId: "salad", date: "2026-10-17", isPreparationStep: true, availability: "blocked" },
+      ],
+    });
+    expect(prepLinesForDate([ev], recipeById, clientById, DEFAULT_COURSES, "2026-10-17")).toEqual([]);
+    expect(prepTasksForDate([ev], clientById, "2026-10-16").map(({ taskId, availability, availabilityInherited }) =>
+      [taskId, availability, availabilityInherited])).toEqual([["lentils", "ready", false], ["cauliflower", "unknown", false]]);
+    expect(prepTasksForDate([ev], clientById, "2026-10-17")[0]).toMatchObject({ taskId: "assemble", availability: "blocked", availabilityInherited: false });
+    expect(stepAvailability({ availability: "ready" }, { availability: "blocked" })).toEqual({ availability: "blocked", availabilityInherited: true });
+    expect(stepAvailability({ availability: "blocked" }, { availability: "ready" })).toEqual({ availability: "ready", availabilityInherited: true });
+    expect(stepAvailability({}, undefined)).toEqual({ availability: "unknown", availabilityInherited: false });
+    expect(prepWorkOrder({ prepStatus: "todo", availability: "ready" })).toBeLessThan(prepWorkOrder({ prepStatus: "todo", availability: "partial" }));
+    expect(prepWorkOrder({ prepStatus: "todo", availability: "blocked" })).toBeLessThan(prepWorkOrder({ prepStatus: "done", availability: "ready" }));
   });
 
   it("sums portions per recipe with one part per event", () => {
