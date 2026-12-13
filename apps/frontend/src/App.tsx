@@ -31,6 +31,7 @@ import Apercu from "@/pages/admin/comptes/Apercu";
 import Resultats from "@/pages/admin/comptes/Resultats";
 import Previsionnel from "@/pages/admin/comptes/Previsionnel";
 import AuReel from "@/pages/admin/comptes/AuReel";
+import LocationVaisselle from "@/pages/admin/comptes/LocationVaisselle";
 import Settings from "@/pages/admin/Settings";
 import Stock from "@/pages/admin/Stock";
 
@@ -158,6 +159,7 @@ export default function App() {
             }
           />
           <Route path="apercu" element={<Apercu />} />
+          <Route path="location-vaisselle" element={<LocationVaisselle />} />
           <Route path="resultats" element={<Resultats />} />
           <Route path="previsionnel" element={<Previsionnel />} />
           <Route path="au-reel" element={<AuReel />} />

@@ -114,6 +114,7 @@ import {
 import { PREP_STATUS_OPTIONS } from "@/components/ui/StatusControl";
 import LedgerEntryForm from "@/components/comptes/LedgerEntryForm";
 import PersonChips, { PersonChip } from "@/components/admin/PersonChips";
+import PrepPriorityButton from "@/components/admin/PrepPriority";
 import PersonPicker from "@/components/admin/PersonPicker";
 import NewClientDialog from "@/components/admin/NewClientDialog";
 import TaskDialog, { type TaskDialogValue } from "@/components/admin/TaskDialog";
@@ -590,7 +591,7 @@ export default function EventDetail() {
     orderedPut(groups, target.course !== sourceCourse ? { lineId: dragged.lineId, course: target.course } : undefined);
   };
 
-  const patchLine = (lineId: string, patch: { portions?: number; prepStatus?: PrepStatus; notes?: string; assignedTo?: string[]; prepDate?: string | null;
+  const patchLine = (lineId: string, patch: { portions?: number; prepStatus?: PrepStatus; priority?: 1 | 2 | 3; notes?: string; assignedTo?: string[]; prepDate?: string | null;
     }) =>
     runLines(api.events.lines.patch(id, lineId, patch));
 
@@ -1028,6 +1029,7 @@ export default function EventDetail() {
             </span>
           )}
           <LineStatus value={status} isTouch={isTouch} onChange={(v) => patchLine(line.lineId, { prepStatus: v })} />
+          <PrepPriorityButton value={line.priority} onChange={(priority) => patchLine(line.lineId, { priority })} />
           <div className="min-w-0 flex-1 px-1">
             <Link to={`/recipes/${line.recipeId}`} title={recipe?.name} className="text-sm text-foreground hover:underline touch:text-base">
               {recipe?.name ?? "Recette supprimée"}
@@ -1129,6 +1131,7 @@ export default function EventDetail() {
     return (
       <div key={task.taskId} className={ROW}>
         <LineStatus value={task.prepStatus ?? "todo"} isTouch={isTouch} onChange={(v) => patchTask(task.taskId, { prepStatus: v })} />
+        <PrepPriorityButton value={task.priority} onChange={(priority) => patchTask(task.taskId, { priority })} />
         <div className="min-w-0 flex-1 px-1">
           <button type="button" onClick={() => openTaskEdit(task)} title={task.label} className="text-left text-sm text-foreground hover:underline touch:text-base">
             {task.label}
@@ -1235,7 +1238,7 @@ export default function EventDetail() {
           </span>
           <span className="flex w-24 items-center justify-end gap-1 text-right text-sm tabular-nums touch:text-base">
             <span className="text-sm text-muted-foreground">Km €</span>
-            <EditableInlineNum value={entry?.kmAmount} placeholder="Montant" min={0} onSave={(v) => patchStaff(row.personId, { kmAmount: round2(Math.max(0, v)) })} />
+            <EditableInlineNum value={entry?.kmAmount} placeholder="Montant" suffix=" €" min={0} onSave={(v) => patchStaff(row.personId, { kmAmount: round2(Math.max(0, v)), actualAmount: undefined })} />
             {entry?.kmAmount !== undefined && (
               <button type="button" className="text-sm text-primary hover:underline" onClick={() => patchStaff(row.personId, { kmAmount: undefined })}>
                 Calcul

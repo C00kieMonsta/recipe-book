@@ -48,6 +48,7 @@ import { useMediaQuery } from "@/hooks/use-media-query";
 import { useAssistantEnabled, useFullBleed, useTopTitle } from "@/components/admin/AdminLayout";
 import { StatusDot } from "@/components/admin/StatusDot";
 import PersonChips, { PersonChip } from "@/components/admin/PersonChips";
+import PrepPriorityButton from "@/components/admin/PrepPriority";
 import PersonPicker from "@/components/admin/PersonPicker";
 import WeekChecklist from "@/components/admin/WeekChecklist";
 import AssignSheet from "@/components/admin/AssignSheet";
@@ -632,6 +633,8 @@ export default function Week() {
     onMove: moveItem,
     cycleLine,
     cycleTask,
+    priorityLine: async (ev, line, priority) => { try { await patchLine(ev.eventId, line.lineId, { priority }); } catch { fail("Erreur lors du changement de priorité"); } },
+    priorityTask: async (ev, task, priority) => { try { await patchTask(ev.eventId, task.taskId, { priority }); } catch { fail("Erreur lors du changement de priorité"); } },
     assignLine,
     assignTask,
     editTask: openTaskEdit,
@@ -845,6 +848,8 @@ export default function Week() {
       )}
       filters={filterChips}
       dates={dates}
+      columns={4}
+      showTeam={false}
       counts={counts}
       today={today}
       stripHref={dayUrl}
@@ -925,7 +930,7 @@ export default function Week() {
 
       {/* Columns (laptop and landscape tablet): seven column bodies under the heads row */}
       {!loading && (
-        <div className="hidden grid-cols-[repeat(7,minmax(0,1fr))] gap-2 cols:grid print:hidden">
+        <div className="hidden grid-cols-[repeat(4,minmax(0,1fr))] gap-2 cols:grid print:hidden">
           {plan.days.map((day, i) => {
             const past = day.date < today;
             const shared = rowShared(false, i >= 4 ? "right" : "left");
@@ -1074,7 +1079,6 @@ export default function Week() {
                         {!collapsed && (
                           <span className="shrink-0 text-sm text-muted-foreground">{ev.guestCount} conv.{time ? ` · ${time}` : ""}</span>
                         )}
-                        <PersonChips personIds={ev.assignedTo ?? []} people={people} size="sm" />
                       </Link>
                       {!collapsed && outsideRows(ev)}
                       {!collapsed && (
@@ -1224,6 +1228,8 @@ interface RowShared {
   onMove: (item: DragItem, date: string) => void;
   cycleLine: (ev: AppEvent, line: EventRecipeLine) => void;
   cycleTask: (ev: AppEvent, task: EventTask) => void;
+  priorityLine: (ev: AppEvent, line: EventRecipeLine, priority: 1 | 2 | 3) => void;
+  priorityTask: (ev: AppEvent, task: EventTask, priority: 1 | 2 | 3) => void;
   assignLine: (eventId: string, lineId: string, ids: string[]) => void;
   assignTask: (eventId: string, taskId: string, ids: string[]) => void;
   editTask: (ev: AppEvent, task: EventTask) => void;
@@ -1266,6 +1272,8 @@ function ItemRow({ item, shared, dim, nested = false }: { item: RowItem; shared:
   const liftHandlers = guardLift(lift.handlers(dragItem));
   const moveOpen = moveOpenLocal || (moveRequest?.kind === item.kind && moveRequest.id === id);
   const done = status === "done";
+  const priority = item.kind === "recipe" ? item.line.priority : item.task.priority;
+  const changePriority = (p: 1 | 2 | 3) => item.kind === "recipe" ? shared.priorityLine(ev, item.line, p) : shared.priorityTask(ev, item.task, p);
 
   const cycle = () =>
     item.kind === "recipe" ? shared.cycleLine(ev, item.line) : shared.cycleTask(ev, item.task);
@@ -1310,7 +1318,6 @@ function ItemRow({ item, shared, dim, nested = false }: { item: RowItem; shared:
         {item.kind === "recipe" && (
           <span className="shrink-0 text-sm text-muted-foreground tabular-nums">{item.line.portions}</span>
         )}
-        <PersonChips personIds={ids} people={people} size="sm" inherited={!own && ids.length > 0} />
       </>
     );
     const bodyClass = cn("flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded px-1 text-sm hover:bg-hover touch:text-base", done && "text-muted-foreground");
@@ -1329,6 +1336,7 @@ function ItemRow({ item, shared, dim, nested = false }: { item: RowItem; shared:
         ) : (
           <button type="button" onClick={edit} title={label} className={cn(bodyClass, "text-left")}>{body}</button>
         )}
+        <PrepPriorityButton value={priority} onChange={changePriority} />
         <ActionMenu items={menuItems} align="right" title={label} aria-label={`Actions pour ${label}`} />
         {assignOpen && (
           <PersonPicker value={own ? ids : []} options={people} onChange={assign} allowInherit onClose={closeAssign} title={assignTitle} align="right" />
@@ -1364,6 +1372,7 @@ function ItemRow({ item, shared, dim, nested = false }: { item: RowItem; shared:
         </span>
       )}
       <StatusDot value={status} onCycle={cycle} />
+      <PrepPriorityButton value={priority} onChange={changePriority} />
       {item.kind === "recipe" ? (
         <Link to={item.href} state={state} title={rowTitle} draggable={false} className={cn("min-w-0 flex-1 truncate rounded px-0.5", done && "text-muted-foreground")}>
           {label}

@@ -22,6 +22,7 @@ import {
 } from "@packages/types";
 import type { ImportLedgerRow } from "@packages/types";
 import { AdminGuard } from "../auth/admin.guard";
+import { AccountingGuard } from "../auth/accounting.guard";
 import { LedgerService } from "./ledger.service";
 
 const yearQuerySchema = z.string().regex(/^\d{4}$/).optional();
@@ -35,7 +36,7 @@ export interface ImportLedgerResponse {
   invalid: string[];
 }
 
-@UseGuards(AdminGuard)
+@UseGuards(AdminGuard, AccountingGuard)
 @Controller("admin/ledger")
 export class LedgerController {
   constructor(private ledger: LedgerService) {}

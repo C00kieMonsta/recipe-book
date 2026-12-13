@@ -10,6 +10,7 @@ export const eventRecipeLineSchema = z
     course: z.string().trim().max(40).optional(),
     notes: z.string().trim().max(500).optional(),
     prepStatus: z.enum(["todo", "doing", "done"]).optional(),
+    priority: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
     prepDate: isoDate.optional(),
     assignedTo: personIds.optional(),
   })
@@ -29,6 +30,7 @@ export const eventTaskSchema = z
     label: z.string().trim().min(1).max(120),
     date: isoDate,
     prepStatus: z.enum(["todo", "doing", "done"]).optional(),
+    priority: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
     notes: z.string().trim().max(500).optional(),
     assignedTo: personIds.optional(),
     recipeLineId: z.string().min(1).optional(),

@@ -12,9 +12,9 @@ const loginSchema = z.object({
   remember: z.boolean().optional().default(false),
 });
 
-const credentialsSchema = z.array(z.object({ email: z.string(), hash: z.string() }));
+const credentialsSchema = z.array(z.object({ email: z.string(), hash: z.string(), accounting: z.boolean().optional().default(true) }));
 
-const payloadSchema = z.object({ email: z.string().min(1), remember: z.boolean().optional().default(false) });
+const payloadSchema = z.object({ email: z.string().min(1), remember: z.boolean().optional().default(false), accounting: z.boolean().optional().default(true) });
 
 export const TOKEN_TTL_REMEMBER_S = 30 * 24 * 3600;
 export const TOKEN_TTL_S = 24 * 3600;
@@ -41,7 +41,7 @@ export class AuthController {
     if (!admin || !passwordMatch) throw new UnauthorizedException("Invalid credentials");
 
     console.log(JSON.stringify({ level: "info", action: "adminLogin", email: admin.email }));
-    return this.issue(admin.email, remember);
+    return this.issue(admin.email, remember, admin.accounting);
   }
 
   // Verified a second time here so the claims can be read to reissue the same class.
@@ -62,12 +62,12 @@ export class AuthController {
     if (!payload.success) throw new UnauthorizedException("Invalid token payload");
 
     console.log(JSON.stringify({ level: "info", action: "adminRefresh", email: payload.data.email }));
-    return this.issue(payload.data.email, payload.data.remember);
+    return this.issue(payload.data.email, payload.data.remember, payload.data.accounting);
   }
 
-  private issue(email: string, remember: boolean): AuthTokenResponse {
+  private issue(email: string, remember: boolean, accounting: boolean): AuthTokenResponse {
     const ttl = remember ? TOKEN_TTL_REMEMBER_S : TOKEN_TTL_S;
-    const token = sign({ email, remember }, this.config.get("JWT_SECRET"), { expiresIn: ttl });
+    const token = sign({ email, remember, accounting }, this.config.get("JWT_SECRET"), { expiresIn: ttl });
     const exp = (decode(token) as { exp: number }).exp;
     return { ok: true, token, expiresAt: new Date(exp * 1000).toISOString() };
   }

@@ -1,16 +1,18 @@
 import { useEffect, useState } from "react";
-import { Outlet, useLocation, useNavigate, useOutletContext } from "react-router-dom";
+import { Navigate, Outlet, useLocation, useNavigate, useOutletContext } from "react-router-dom";
 import type { InvoicingMode } from "@packages/types";
 import { api } from "@/lib/api";
 import { enqueueInboxFiles } from "@/lib/inbox-queue";
 import { useTopTitle } from "@/components/admin/AdminLayout";
 import { PageHeader, Toolbar, ViewTabs } from "@/components/ui";
+import { useAuth } from "@/contexts/AuthContext";
 
 const TABS = [
   { key: "journal", to: "/comptes/journal", label: "Journal" },
   { key: "depot", to: "/comptes/depot", label: "Dépôt" },
   { key: "a-facturer", to: "/comptes/a-facturer", label: "À facturer" },
   { key: "apercu", to: "/comptes/apercu", label: "Aperçu" },
+  { key: "location-vaisselle", to: "/comptes/location-vaisselle", label: "Location vaisselle" },
   { key: "resultats", to: "/comptes/resultats", label: "Compte de résultats" },
   { key: "previsionnel", to: "/comptes/previsionnel", label: "Prévisionnel" },
   { key: "au-reel", to: "/comptes/au-reel", label: "Au réel" },
@@ -22,6 +24,7 @@ const INTRO: Record<string, string> = {
   depot: "Déposez vos factures, l'application les lit et les ajoute au journal après votre accord.",
   "a-facturer": "Ce qu'il reste à faire : terminer les événements passés, créer les factures, encaisser les impayées.",
   apercu: "L'année en un coup d'œil : chiffre d'affaires par mois, face à l'objectif et à l'année précédente.",
+  "location-vaisselle": "Les montants de location vaisselle prévus dans les événements, classés par date.",
   equipe: "Ce que vous devez à chacun d'après les heures et kilomètres notés sur les événements, par mode de paiement.",
 };
 
@@ -40,6 +43,7 @@ export default function ComptesLayout() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const context = useOutletContext();
+  const { canAccessAccounting } = useAuth();
   useTopTitle("Comptabilité");
   const [invoicing, setInvoicing] = useState<InvoicingMode>("app");
   useEffect(() => {
@@ -69,6 +73,7 @@ export default function ComptesLayout() {
   }, [pathname, navigate]);
 
   const externe = invoicing === "externe";
+  if (!canAccessAccounting) return <Navigate to="/semaine" replace />;
   const tabs = externe ? TABS.map((t) => (t.key === "a-facturer" ? { ...t, label: "À terminer" } : t)) : TABS;
   const current = TABS.find((t) => pathname.startsWith(t.to))?.key ?? "journal";
   const intro = (externe && INTRO_EXTERNE[current]) || INTRO[current];

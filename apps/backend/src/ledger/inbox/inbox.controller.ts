@@ -15,12 +15,13 @@ import { z } from "zod";
 import type { InboxBatchProposal, InboxConfirmResult, InboxProposal, InboxUpload } from "@packages/types";
 import { inboxConfirmSchema } from "@packages/types";
 import { AdminGuard } from "../../auth/admin.guard";
+import { AccountingGuard } from "../../auth/accounting.guard";
 import { INBOX_TYPES } from "./inbox.extract";
 import { InboxService, MAX_INBOX_BYTES } from "./inbox.service";
 
 const extractBodySchema = z.object({ inboxId: z.string().min(1) }).strict();
 
-@UseGuards(AdminGuard)
+@UseGuards(AdminGuard, AccountingGuard)
 @Controller("admin/ledger/inbox")
 export class InboxController {
   constructor(private inbox: InboxService) {}

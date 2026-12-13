@@ -61,7 +61,7 @@ export interface AdminSidebarProps {
 export default function AdminSidebar({ hidden = false, collapsed = false, onCollapse, assistant = true, rail = false }: AdminSidebarProps) {
   const location = useLocation();
   const navigate = useNavigate();
-  const { logout } = useAuth();
+  const { logout, canAccessAccounting } = useAuth();
   const { backTo, topTitle } = useChrome();
   const [mobileOpen, setMobileOpen] = useState(false);
   const assistantOpen = useAssistantOpen();
@@ -81,7 +81,7 @@ export default function AdminSidebar({ hidden = false, collapsed = false, onColl
     toggleAssistant();
   };
 
-  const rows = menuItems.map((item) => {
+  const rows = menuItems.filter((item) => canAccessAccounting || item.path !== "/comptes/journal").map((item) => {
     const isActive = item.isActive(location.pathname);
     return (
       <Link key={item.path} to={item.path} aria-current={isActive ? "page" : undefined} className={`${ROW} ${isActive ? ROW_ACTIVE : ""}`}>

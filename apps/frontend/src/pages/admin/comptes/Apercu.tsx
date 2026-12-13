@@ -297,7 +297,7 @@ export default function Apercu() {
           <Section title="Mix par prestation" meta="hors commissions">
             <Table
               columns={mixColumns}
-              rows={report.mx.rows}
+              rows={[...report.mx.rows].sort((a, b) => b.caN - a.caN)}
               rowKey={(r) => r.type ?? "sans"}
               rowHref={(r) => `/comptes/journal?ym=${report.focusYm}&type=${encodeURIComponent(r.type ?? "")}`}
               footer={{

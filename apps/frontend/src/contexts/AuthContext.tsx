@@ -7,6 +7,7 @@ const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:3001/api";
 interface AuthContextType {
   isAuthenticated: boolean;
   token: string | null;
+  canAccessAccounting: boolean;
   // remember keeps the token in localStorage for 30 days so the phone stays signed in.
   login: (email: string, password: string, remember?: boolean) => Promise<boolean>;
   logout: () => void;
@@ -64,6 +65,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Keyed on being signed in, not on the token value, so a refreshed token does not restart the scheduler.
   const isAuthenticated = !!token;
+  const canAccessAccounting = (() => {
+    try { return JSON.parse(atob((token ?? "").split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).accounting !== false; }
+    catch { return true; }
+  })();
   useEffect(() => {
     if (!isAuthenticated) return;
     const tick = () => {
@@ -86,7 +91,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [isAuthenticated, refreshToken]);
 
   return (
-    <AuthContext.Provider value={{ isAuthenticated, token, login, logout, refreshToken }}>
+    <AuthContext.Provider value={{ isAuthenticated, token, canAccessAccounting, login, logout, refreshToken }}>
       {children}
     </AuthContext.Provider>
   );
