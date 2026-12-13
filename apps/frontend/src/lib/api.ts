@@ -265,6 +265,12 @@ function importQuery(options?: Partial<ImportIngredientsOptions>): string {
 
 // ── API ─────────────────────────────────────────────────────────────────────
 export const api = {
+  supplierPrices: {
+    list: () => request<import("@packages/types").SupplierPriceLink[]>("/admin/supplier-prices"),
+    save: (body: import("@packages/types").SupplierPriceLinkInput) => request<import("@packages/types").SupplierPriceLink>("/admin/supplier-prices", json("POST",body)),
+    fetch: (id:string) => request<import("@packages/types").SupplierPriceLink>(`/admin/supplier-prices/${id}/fetch`,json("POST",{})),
+    apply: (id:string, body:{expectedPrice:number;expectedUpdatedAt:string}) => request<Ingredient>(`/admin/supplier-prices/${id}/apply`,json("POST",body)),
+  },
   christmasOrders: {
     list: () => request<import("@packages/types").ChristmasOrder[]>("/admin/christmas-orders"),
     create: (body: import("@packages/types").ChristmasOrderInput) => request<import("@packages/types").ChristmasOrder>("/admin/christmas-orders", { method: "POST", body: JSON.stringify(body) }),

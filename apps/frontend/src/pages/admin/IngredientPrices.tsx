@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import type { Ingredient } from "@packages/types";
 import { DEFAULT_SUPPLIERS, dayMonthLabel, daysBetween, todayYmd } from "@packages/types";
 import { api, errorReason } from "@/lib/api";
@@ -266,6 +266,7 @@ export default function IngredientPrices() {
 
   return (
     <div className="mx-auto max-w-doc pb-20 md:pb-0">
+      <Button as={Link} to="/ingredients/prix-en-ligne" variant="default" className="mb-3">Relever les prix en ligne</Button>
       <PageHeader
         breadcrumb={[{ label: "Ingrédients", to: "/ingredients" }, { label: title }]}
         iconKey="ingredients"

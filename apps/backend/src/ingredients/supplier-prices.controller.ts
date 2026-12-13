@@ -1,0 +1,78 @@
+import { BadRequestException, Body, ConflictException, Controller, Get, Param, Post, UseGuards } from "@nestjs/common";
+import { createHash } from "node:crypto";
+import { z } from "zod";
+import { supplierPriceLinkSchema, type SupplierPriceLink } from "@packages/types";
+import { AdminGuard } from "../auth/admin.guard";
+import { DdbService } from "../shared/ddb.service";
+import { IngredientsService } from "./ingredients.service";
+import { extractProductPrice, productUrl } from "./supplier-price-parser";
+
+@UseGuards(AdminGuard)
+@Controller("admin/supplier-prices")
+export class SupplierPricesController {
+  constructor(private ddb: DdbService, private ingredients: IngredientsService) {}
+  private key(id: string) { return { settingsId: `supplier-price#${id}` }; }
+  private async link(id: string): Promise<SupplierPriceLink> {
+    const item = await this.ddb.get(this.ddb.tables.settings, this.key(id));
+    if (!item?.link) throw new BadRequestException("Liaison introuvable");
+    return item.link as SupplierPriceLink;
+  }
+  @Get()
+  async list() {
+    return (await this.ddb.scanAll(this.ddb.tables.settings)).filter(x => String(x.settingsId).startsWith("supplier-price#")).map(x => x.link as SupplierPriceLink);
+  }
+  @Post()
+  async save(@Body() body: unknown) {
+    const p = supplierPriceLinkSchema.safeParse(body);
+    if (!p.success) throw new BadRequestException(p.error.issues);
+    try { productUrl(p.data.url, p.data.supplier); } catch (e) { throw new BadRequestException((e as Error).message); }
+    const ingredient = await this.ingredients.getOrFail(p.data.ingredientId);
+    if (ingredient.unit !== p.data.unit) throw new BadRequestException("L’unité doit correspondre à celle de l’ingrédient");
+    const linkId = createHash("sha256").update(`${p.data.ingredientId}:${p.data.supplier}`).digest("hex");
+    const link: SupplierPriceLink = { ...p.data, linkId, updatedAt: new Date().toISOString() };
+    await this.ddb.put(this.ddb.tables.settings, { ...this.key(linkId), link });
+    return link;
+  }
+  @Post(":id/fetch")
+  async fetchPrice(@Param("id") id: string) {
+    const link = await this.link(id);
+    try {
+      let url = productUrl(link.url, link.supplier);
+      let response: Response | undefined;
+      for (let i = 0; i < 4; i++) {
+        response = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(15000), headers: { "User-Agent": "RecipeBook-PriceCheck/1.0", Accept: "text/html" } });
+        if ([301, 302, 303, 307, 308].includes(response.status)) { const loc = response.headers.get("location"); if (!loc) throw new Error("Redirection invalide"); url = productUrl(new URL(loc, url).href, link.supplier); continue; }
+        break;
+      }
+      if (!response?.ok) throw new Error(`Site inaccessible (HTTP ${response?.status ?? "?"}). Connexion ou protection fournisseur possible.`);
+      if (!response.headers.get("content-type")?.includes("text/html")) throw new Error("Fiche produit HTML non disponible");
+      const reader = response.body?.getReader(); if (!reader) throw new Error("Réponse vide");
+      let size = 0; const chunks: Uint8Array[] = [];
+      const deadline = setTimeout(() => { void reader.cancel(); }, 15000);
+      try { while (true) { const r = await reader.read(); if (r.done) break; size += r.value.length; if (size > 2500000) { await reader.cancel(); throw new Error("Page trop volumineuse"); } chunks.push(r.value); } } finally { clearTimeout(deadline); }
+      const quote = extractProductPrice(Buffer.concat(chunks).toString("utf8"), link.productSku);
+      const price = Math.round(quote.packagePrice / link.quantity / (link.taxIncluded ? 1 + link.vatRate / 100 : 1) * 10000) / 10000;
+      const next: SupplierPriceLink = { ...link, error: undefined, quote: { ...quote, price, fetchedAt: new Date().toISOString() } };
+      await this.ddb.update(this.ddb.tables.settings, this.key(id), { link: next });
+      return next;
+    } catch (e) {
+      const next = { ...link, quote: undefined, error: (e as Error).message };
+      await this.ddb.update(this.ddb.tables.settings, this.key(id), { link: next });
+      return next;
+    }
+  }
+  @Post(":id/apply")
+  async apply(@Param("id") id: string, @Body() body: unknown) {
+    const p = z.object({ expectedPrice: z.number(), expectedUpdatedAt: z.string() }).strict().safeParse(body);
+    if (!p.success) throw new BadRequestException("Prix attendu requis");
+    const link = await this.link(id);
+    if (!link.quote || link.error || Date.now() - Date.parse(link.quote.fetchedAt) > 3600000) throw new BadRequestException("Relire le prix fournisseur avant de l’appliquer");
+    const ingredient = await this.ingredients.getOrFail(link.ingredientId);
+    if (ingredient.unit !== link.unit || ingredient.supplier !== link.supplier) throw new BadRequestException("Le fournisseur et l’unité de l’ingrédient doivent correspondre à cette liaison");
+    try {
+      const now = new Date().toISOString();
+      await this.ddb.update(this.ddb.tables.ingredients, { ingredientId: ingredient.ingredientId }, { price: link.quote.price, updatedAt: now, priceUpdatedAt: now }, { condition: "#price = :price AND #updated = :updated", names: { "#price": "price", "#updated": "updatedAt" }, values: { ":price": p.data.expectedPrice, ":updated": p.data.expectedUpdatedAt } });
+    } catch (e) { if ((e as {name?: string}).name === "ConditionalCheckFailedException") throw new ConflictException("L’ingrédient a changé. Rechargez la page."); throw e; }
+    return this.ingredients.getOrFail(ingredient.ingredientId);
+  }
+}

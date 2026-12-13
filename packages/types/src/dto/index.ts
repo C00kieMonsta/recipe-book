@@ -13,3 +13,5 @@ export * from "./assistant";
 export * from "./stock";
 export * from "./planning";
 export * from "./christmas-orders";
+
+export * from "./supplier-prices";
