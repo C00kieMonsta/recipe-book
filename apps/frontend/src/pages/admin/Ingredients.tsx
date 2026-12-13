@@ -38,7 +38,7 @@ import {
 import Papa from "papaparse";
 import * as XLSX from "xlsx";
 
-type SortKey = "name" | "price";
+type SortKey = "name" | "price" | "storage";
 type View = "all" | "supplier";
 type ImportOptions = { mode: "all" | "prices"; supplier?: string };
 
@@ -122,6 +122,11 @@ export default function Ingredients() {
     if (noPrice.includes("1")) arr = arr.filter((i) => !i.price);
     arr.sort((a, b) => {
       if (sortBy === "price") return a.price - b.price;
+      if (sortBy === "storage") {
+        const order = { dry: 0, fresh: 1, unclassified: 2 } as const;
+        const byStorage = order[a.storage ?? "unclassified"] - order[b.storage ?? "unclassified"];
+        if (byStorage) return byStorage;
+      }
       return a.name.localeCompare(b.name);
     });
     if (view === "supplier") arr.sort((a, b) => (a.supplier || "zzz").localeCompare(b.supplier || "zzz", "fr"));
@@ -263,6 +268,7 @@ export default function Ingredients() {
               <Menu {...sortMenu.props} align="right" title="Trier">
                 <MenuRadio checked={sortBy === "name"} onSelect={() => setSortBy("name")}>Nom</MenuRadio>
                 <MenuRadio checked={sortBy === "price"} onSelect={() => setSortBy("price")}>Prix</MenuRadio>
+                <MenuRadio checked={sortBy === "storage"} onSelect={() => setSortBy("storage")}>Produits secs, frais, puis à confirmer</MenuRadio>
               </Menu>
             </div>
             {more}
