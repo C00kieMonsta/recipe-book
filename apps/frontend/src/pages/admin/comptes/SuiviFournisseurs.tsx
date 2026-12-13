@@ -3,7 +3,13 @@ import { Link } from "react-router-dom";
 import { FileSpreadsheet, Paperclip } from "lucide-react";
 import * as XLSX from "xlsx";
 import type { LedgerEntry } from "@packages/types";
-import { fmtEur } from "@packages/types";
+import {
+  fmtEur,
+  isOdooPurchaseExport,
+  parseOdooPurchaseExport,
+  type OdooPurchasePreview,
+  type PurchaseImportItem,
+} from "@packages/types";
 import { api, errorReason } from "@/lib/api";
 import { todayIso } from "@/lib/dates";
 import { useReportInputs } from "@/lib/use-report-inputs";
@@ -63,6 +69,9 @@ export default function SuiviFournisseurs() {
     "pending",
   );
   const [preview, setPreview] = useState<SupplierPreview[] | null>(null);
+  const [purchasePreview, setPurchasePreview] = useState<
+    OdooPurchasePreview[] | null
+  >(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const file = useRef<HTMLInputElement>(null);
@@ -82,11 +91,15 @@ export default function SuiviFournisseurs() {
   const read = async (f?: File) => {
     if (!f) return;
     setPreview(null);
+    setPurchasePreview(null);
     setNotice(null);
     try {
       if (f.size > 10 * 1024 * 1024)
         throw new Error("Export trop volumineux (10 Mo maximum).");
-      const workbook = XLSX.read(await f.arrayBuffer(), { type: "array" });
+      const workbook = XLSX.read(await f.arrayBuffer(), {
+        type: "array",
+        raw: true,
+      });
       const sheet = workbook.Sheets[workbook.SheetNames[0]];
       if (!sheet) throw new Error("Aucune feuille à lire.");
       const rows = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
@@ -94,7 +107,9 @@ export default function SuiviFournisseurs() {
         defval: "",
         raw: false,
       });
-      setPreview(previewSupplierExport(rows, entries));
+      if (isOdooPurchaseExport(rows[0] ?? []))
+        setPurchasePreview(parseOdooPurchaseExport(rows, ym.slice(0, 4)));
+      else setPreview(previewSupplierExport(rows, entries));
     } catch (err) {
       setNotice(errorReason(err) || "Impossible de lire cet export.");
     }
@@ -120,6 +135,38 @@ export default function SuiviFournisseurs() {
     reload();
     setNotice(
       `${success} statut(s) de règlement rapproché(s). ${failures.length ? `À revoir : ${failures.join(" ; ")}` : "Aucun paiement déclenché."}`,
+    );
+  };
+  const importPurchasePreview = async () => {
+    const items = (purchasePreview ?? []).flatMap((r) =>
+      r.item ? [r.item] : [],
+    ) as PurchaseImportItem[];
+    if (!items.length || busy) return;
+    setBusy(true);
+    setNotice(null);
+    const counts = { created: 0, updated: 0, unchanged: 0, conflict: 0 };
+    const failures: string[] = [];
+    for (let i = 0; i < items.length; i += 50) {
+      const batch = items.slice(i, i + 50);
+      try {
+        const result = await api.ledger.importPurchases(batch);
+        for (const r of result.results) {
+          counts[r.state]++;
+          if (r.state === "conflict")
+            failures.push(`${r.number} : ${r.reason ?? "à vérifier"}`);
+        }
+      } catch (err) {
+        failures.push(
+          `Lot ${i / 50 + 1} : ${errorReason(err) || "échec"}. Rechargez et réimportez le CSV pour reprendre sans doublon.`,
+        );
+        break;
+      }
+    }
+    setBusy(false);
+    setPurchasePreview(null);
+    reload();
+    setNotice(
+      `${counts.created} facture(s) ajoutée(s), ${counts.updated} rapprochée(s), ${counts.unchanged} déjà à jour. ${failures.length ? `À vérifier : ${failures.join(" ; ")}` : "Aucun paiement déclenché."}`,
     );
   };
   const classify = async (entry: LedgerEntry, value: string) => {
@@ -167,7 +214,7 @@ export default function SuiviFournisseurs() {
               disabled={loading || busy}
               onClick={() => file.current?.click()}
             >
-              Rapprocher un export Odoo
+              Importer ou rapprocher un CSV Odoo
             </Button>
             <input
               ref={file}
@@ -196,7 +243,7 @@ export default function SuiviFournisseurs() {
               <MoneyTile
                 label="Dépenses enregistrées · HTVA"
                 value={fmtEur(summary.expenses)}
-                sub={`Mois précédent : ${fmtEur(summary.previousExpenses)}`}
+                sub={`Mois précédent : ${fmtEur(summary.previousExpenses)} · brouillons inclus : ${fmtEur(summary.draftExpenses)}`}
               />
               <MoneyTile
                 label="À payer · solde confirmé"
@@ -322,6 +369,12 @@ export default function SuiviFournisseurs() {
                             <Tag colour={statusColour[payment]}>
                               {statusLabel[payment]}
                             </Tag>
+                            {e.supplierStatus === "draft" && (
+                              <Tag colour="gray">Brouillon Odoo</Tag>
+                            )}
+                            {e.vatUnallocated && (
+                              <Tag colour="yellow">TVA à ventiler</Tag>
+                            )}
                           </td>
                           <td className="p-2 tabular-nums text-right">
                             {payment === "paid"
@@ -368,12 +421,80 @@ export default function SuiviFournisseurs() {
             </Section>
             <Section title="Rapprochement Odoo" meta="facultatif, sans API">
               <Callout title="Le statut Odoo ne vient pas des e-mails">
-                Dans Odoo, exportez la liste des factures fournisseurs avec
-                Référence, Fournisseur, Total, Montant dû, Statut, Statut du
-                paiement et Date d’échéance. Le rapprochement met à jour
-                uniquement les factures correspondantes après vérification ;
-                aucun règlement bancaire n’est lancé.
+                Dans Odoo, exportez les factures fournisseurs avec Numéro, Nom
+                d’affichage du partenaire de la facture, Date de facturation,
+                Date d’échéance, Référence, Total signé en devises, Montant hors
+                taxes, Montant dû et Statut en cours de paiement. Le CSV complet
+                permet d’ajouter les factures absentes et de rapprocher les
+                existantes sans écraser leur PDF. Les brouillons restent à
+                vérifier ; la TVA sans taux fiable reste à ventiler.
               </Callout>
+              {purchasePreview && (
+                <div className="mt-3 space-y-3">
+                  <p className="font-medium">
+                    {purchasePreview.filter((r) => r.item).length} facture(s)
+                    valides pour l’exercice {ym.slice(0, 4)}. Les
+                    correspondances sont contrôlées à l’enregistrement.
+                  </p>
+                  <div className="max-h-[26rem] overflow-auto rounded-lg border border-divider">
+                    <table className="w-full text-sm">
+                      <thead className="bg-surface text-left">
+                        <tr>
+                          <th className="p-2">Référence</th>
+                          <th className="p-2">Fournisseur</th>
+                          <th className="p-2">Total TVAC</th>
+                          <th className="p-2">Statut / contrôle</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {purchasePreview.map((r) => (
+                          <tr key={r.row} className="border-t border-divider">
+                            <td className="p-2">{r.reference}</td>
+                            <td className="p-2">{r.supplier}</td>
+                            <td className="p-2">
+                              {r.item ? fmtEur(r.item.entry.totalTvac) : "—"}
+                            </td>
+                            <td className="p-2">
+                              {r.reason ? (
+                                <Tag colour="yellow">{r.reason}</Tag>
+                              ) : (
+                                <>
+                                  {r.item?.entry.supplierStatus === "draft"
+                                    ? "Brouillon · paiement à vérifier"
+                                    : r.item?.entry.supplierStatus === "paid"
+                                      ? "Payé"
+                                      : r.item?.amountDue !== undefined
+                                        ? `Solde : ${fmtEur(r.item.amountDue)}`
+                                        : "À vérifier"}
+                                  {r.item?.entry.vatUnallocated && (
+                                    <Tag colour="yellow">TVA à ventiler</Tag>
+                                  )}
+                                </>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="flex justify-end gap-2">
+                    <Button
+                      variant="subtle"
+                      disabled={busy}
+                      onClick={() => setPurchasePreview(null)}
+                    >
+                      Annuler
+                    </Button>
+                    <Button
+                      variant="primary"
+                      disabled={busy || !purchasePreview.some((r) => r.item)}
+                      onClick={() => void importPurchasePreview()}
+                    >
+                      Confirmer l’import et le rapprochement
+                    </Button>
+                  </div>
+                </div>
+              )}
               {preview && (
                 <div className="mt-3 space-y-3">
                   <p className="font-medium">

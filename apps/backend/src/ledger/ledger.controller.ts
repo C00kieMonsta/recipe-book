@@ -18,6 +18,7 @@ import {
   importLedgerRowSchema,
   lockMonthSchema,
   patchLedgerEntrySchema,
+  purchaseImportSchema,
   unlockMonthSchema,
 } from "@packages/types";
 import type { ImportLedgerRow } from "@packages/types";
@@ -85,6 +86,14 @@ export class LedgerController {
       ? await this.ledger.importInvoices(rows)
       : { created: 0, updated: 0, skippedLocked: 0 };
     return { ...result, invalid };
+  }
+
+  @Post("purchases/import")
+  @HttpCode(200)
+  async importPurchases(@Body() body: unknown) {
+    const parsed = purchaseImportSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException(parsed.error.issues);
+    return { results: await this.ledger.importPurchases(parsed.data.items) };
   }
 
   @Get(":id")

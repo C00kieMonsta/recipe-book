@@ -81,6 +81,10 @@ export interface LedgerEntry {
   creditNote?: boolean;
   // A posted invoice reversed by a separate credit note is not a payment.
   reversed?: boolean;
+  odooNumber?: string;
+  supplierReference?: string;
+  supplierStatus?: "draft" | "posted" | "paid" | "partial";
+  vatUnallocated?: boolean;
   paymentMethod?: PaymentMethod;
   paidAt?: string;
   description?: string;

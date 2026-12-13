@@ -60,6 +60,9 @@ export function supplierSummary(entries: LedgerEntry[], ym: string) {
       .map((e) => e.htva),
   );
   const expenses = sumMoney(purchases.map((e) => e.htva));
+  const draftExpenses = sumMoney(
+    purchases.filter((e) => e.supplierStatus === "draft").map((e) => e.htva),
+  );
   const revenue = sumMoney(month.filter(isCaEntry).map((e) => e.htva));
   const pending = entries
     .filter(
@@ -84,6 +87,7 @@ export function supplierSummary(entries: LedgerEntry[], ym: string) {
     purchases,
     previousExpenses,
     expenses,
+    draftExpenses,
     revenue,
     difference: round2(revenue - expenses),
     pending,

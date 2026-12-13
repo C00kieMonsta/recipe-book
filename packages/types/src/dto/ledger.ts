@@ -97,6 +97,10 @@ export const purchaseEntrySchema = z
     dueDate: isoDate.optional(),
     expenseCategory: z.enum(["materiel", "frais_generaux"]).optional(),
     creditNote: z.boolean().optional(),
+    odooNumber: z.string().trim().min(1).max(120).optional(),
+    supplierReference: z.string().trim().min(1).max(120).optional(),
+    supplierStatus: z.enum(["draft", "posted", "paid", "partial"]).optional(),
+    vatUnallocated: z.boolean().optional(),
     supplier: z.string().optional(),
     purchaseItems: z.array(ledgerPurchaseItemSchema).max(1000).optional(),
     personName: z.string().optional(),
@@ -145,6 +149,14 @@ export const patchLedgerEntrySchema = z
   .partial()
   .strict();
 export type PatchLedgerEntryRequest = z.infer<typeof patchLedgerEntrySchema>;
+
+export const purchaseImportItemSchema = z.object({
+  entry: purchaseEntrySchema,
+  amountDue: moneyNonnegative.optional(),
+}).strict().refine(({entry, amountDue}) => createLedgerEntrySchema.safeParse(entry).success && !!entry.number && !!entry.supplier && !!entry.supplierStatus && !entry.creditNote && entry.totalTvac > 0 && (entry.supplierStatus === "draft" ? amountDue === undefined : amountDue !== undefined && amountDue <= entry.totalTvac && (entry.supplierStatus === "paid" ? amountDue === 0 : amountDue > 0)), "Facture fournisseur ou solde Odoo invalide");
+export type PurchaseImportItem = z.infer<typeof purchaseImportItemSchema>;
+export const purchaseImportSchema = z.object({items:z.array(purchaseImportItemSchema).min(1).max(50)}).strict();
+export type PurchaseImportResult = { number:string; state:"created"|"updated"|"unchanged"|"conflict"; entryId?:string; reason?:string };
 
 export const lockMonthSchema = z
   .object({

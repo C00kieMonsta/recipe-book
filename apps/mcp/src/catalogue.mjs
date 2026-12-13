@@ -220,6 +220,7 @@ export const routes = [
     "Import invoices. Invalid rows are reported by the API without rejecting valid rows",
   ),
   route("POST", "/ledger/inbox/upload", undefined, "Upload an invoice", true),
+  route("POST", "/ledger/purchases/import", schemas.purchaseImportSchema, "Import/reconcile up to 50 supplier bills from Odoo export without replacing existing invoice figures"),
   route(
     "POST",
     "/ledger/inbox/extract",

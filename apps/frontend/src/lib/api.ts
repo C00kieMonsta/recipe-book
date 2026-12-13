@@ -30,6 +30,8 @@ import type {
   CreateOfferRequest,
   UpdateOfferRequest,
   ImportLedgerRow,
+  PurchaseImportItem,
+  PurchaseImportResult,
   InboxUpload,
   InboxProposal,
   InboxBatchProposal,
@@ -425,6 +427,7 @@ export const api = {
     lock: withInvalidate(["events", "settings"], (body: LockMonthRequest) => request<LockMonthResponse>("/admin/ledger/lock", json("POST", body))),
     unlock: withInvalidate(["events", "settings"], (body: UnlockMonthRequest) => request<UnlockMonthResponse>("/admin/ledger/unlock", json("POST", body))),
     import: withInvalidate(["events", "settings"], (rows: ImportLedgerRow[]) => request<ImportLedgerResponse>("/admin/ledger/import", json("POST", { rows }))),
+    importPurchases: withInvalidate(["events", "settings"], (items: PurchaseImportItem[]) => request<{results: PurchaseImportResult[]}>("/admin/ledger/purchases/import", json("POST", {items}))),
     attachmentUrl: (entryId: string) => request<{ url: string }>(`/admin/ledger/${entryId}/attachment/url`),
     inbox: {
       upload: (file: File) => uploadRequest<InboxUpload>("/admin/ledger/inbox/upload", file),

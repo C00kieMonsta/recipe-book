@@ -16,6 +16,8 @@ import type {
   LockMonthRequest,
   MonthClose,
   PatchLedgerEntryRequest,
+  PurchaseImportItem,
+  PurchaseImportResult,
   UnlockMonthRequest,
 } from "@packages/types";
 import { DdbService } from "../shared/ddb.service";
@@ -127,6 +129,10 @@ export class LedgerService {
       ...(body.book === "achats" && stored.book === "achats" ? {
         ...(stored.dueDate && !body.dueDate ? { dueDate: stored.dueDate } : {}),
         ...(stored.expenseCategory && !body.expenseCategory ? { expenseCategory: stored.expenseCategory } : {}),
+        ...(stored.odooNumber && !body.odooNumber ? { odooNumber: stored.odooNumber } : {}),
+        ...(stored.supplierReference && !body.supplierReference ? { supplierReference: stored.supplierReference } : {}),
+        ...(stored.supplierStatus && !body.supplierStatus ? { supplierStatus: stored.supplierStatus } : {}),
+        ...(stored.vatUnallocated && !body.vatLines?.length ? { vatUnallocated: body.vatUnallocated ?? true } : {}),
         ...(body.totalTvac === stored.totalTvac ? {
           paid: stored.paid,
           paymentStatus: stored.paymentStatus,
@@ -185,6 +191,49 @@ export class LedgerService {
       expectedUpdatedAt === undefined ? {} : { condition: "#expectedUpdatedAt = :expectedUpdatedAt", names: { "#expectedUpdatedAt": "updatedAt" }, values: { ":expectedUpdatedAt": expectedUpdatedAt } },
     );
     return this.getOrFail(entryId);
+  }
+
+  // Import expenses, not bank transactions. Never replace an attached original's figures.
+  async importPurchases(items: PurchaseImportItem[]): Promise<PurchaseImportResult[]> {
+    const entries = (await this.list()).filter(e => e.book === "achats");
+    const settings = await this.settings.get();
+    const key = (value?: string) => (value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+    const results: PurchaseImportResult[] = [];
+    for (const {entry,amountDue} of items) {
+      const number = entry.number!;
+      const conflict = (reason:string): PurchaseImportResult => ({number,state:"conflict",reason});
+      const supplier = key(entry.supplier);
+      const sameSupplier = entries.filter(e => [e.supplier,e.label].some(s => key(s) === supplier));
+      const ref = key(entry.supplierReference ?? number);
+      const internal = key(entry.odooNumber);
+      const sameRef = sameSupplier.filter(e => [e.supplierReference,e.number].some(s => !!s && key(s) === ref));
+      const matched = sameSupplier.filter(e => (internal && [e.odooNumber,e.number].some(s => !!s && key(s) === internal)) || (sameRef.includes(e) && e.date === entry.date));
+      if (matched.length > 1) {results.push(conflict("Plusieurs écritures possibles"));continue;}
+      const existing = matched[0];
+      if (!existing && sameRef.some(e => !internal || !e.odooNumber || key(e.odooNumber) === internal)) {results.push(conflict("Référence déjà présente à une autre date"));continue;}
+      if (!existing && settings.monthCloses?.[entry.date.slice(0,7)]?.lockedAt) {results.push(conflict("Mois verrouillé"));continue;}
+      if (existing && (Math.abs(existing.totalTvac-entry.totalTvac) > 0.011 || Math.abs(existing.htva-entry.htva) > 0.011)) {results.push(conflict("Montants différents de la pièce enregistrée"));continue;}
+      if (existing?.paid && amountDue !== undefined && amountDue > 0) {results.push(conflict("Pièce déjà indiquée réglée ; solde Odoo à rapprocher"));continue;}
+      try {
+        const now = new Date().toISOString();
+        const metadata = { ...(entry.odooNumber ? {odooNumber:entry.odooNumber}:{}), ...(entry.supplierReference ? {supplierReference:entry.supplierReference}:{}), ...(entry.dueDate ? {dueDate:entry.dueDate}:{}), supplierStatus:entry.supplierStatus };
+        const payment = amountDue === undefined ? {} : { amountDue, paid: amountDue === 0, paymentStatus:"confirmed" as const, reconciledAt:now, ...(amountDue > 0 ? {paidAt:null,paymentMethod:null}: {}) };
+        if (existing) {
+          const comparable = {...metadata, ...payment};
+          const changed = Object.entries(comparable).some(([k,v]) => k !== "reconciledAt" && ((existing as unknown as Record<string,unknown>)[k] ?? null) !== (v ?? null));
+          if (!changed) {results.push({number,state:"unchanged",entryId:existing.entryId});continue;}
+          await this.ddb.update(this.table,{entryId:existing.entryId},{...metadata,...payment,updatedAt:now}, {condition:"#expectedUpdatedAt = :expectedUpdatedAt",names:{"#expectedUpdatedAt":"updatedAt"},values:{":expectedUpdatedAt":existing.updatedAt}});
+          const fresh = await this.getOrFail(existing.entryId); entries[entries.indexOf(existing)] = fresh;
+          results.push({number,state:"updated",entryId:fresh.entryId});
+        } else {
+          const {paidAt: _paidAt, paymentMethod:_method, ...newPayment} = payment as typeof payment & {paidAt?:null;paymentMethod?:null};
+          const record:LedgerEntry = {...entry,...newPayment,entryId:randomUUID(),ym:entry.date.slice(0,7),paid:amountDue===0,paymentStatus:amountDue===undefined?"unknown":"confirmed",source:"import_csv",createdAt:now,updatedAt:now};
+          await this.ddb.put(this.table,record as unknown as Record<string,unknown>);entries.push(record);
+          results.push({number,state:"created",entryId:record.entryId});
+        }
+      } catch (err) {results.push(conflict(err instanceof Error ? err.message : "Écriture impossible"));}
+    }
+    return results;
   }
 
   // Invoices issued elsewhere, keyed by their number: a known number updates the entry, a new one creates a facture.

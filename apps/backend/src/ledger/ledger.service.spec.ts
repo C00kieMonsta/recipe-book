@@ -193,6 +193,20 @@ describe("LedgerService", () => {
     expect(await service.patch(created.entryId, { amountDue:0 })).toMatchObject({ amountDue:0, paid:true });
   });
 
+  it("imports unique supplier CSV rows and keeps attached invoice amounts untouched on conflicts", async () => {
+    const body = { book:"achats",kind:"mp",date:"2026-12-01",label:"Vds",supplier:"Vds",number:"F-1",supplierReference:"F-1",odooNumber:"BILL/1",supplierStatus:"paid",htva:100,vatRate:6,vatAmount:6,totalTvac:106 } as const;
+    const first = await service.importPurchases([{entry:body,amountDue:0}]);
+    expect(first[0].state).toBe("created");
+    expect(await service.getOrFail(first[0].entryId!)).toMatchObject({source:"import_csv",paid:true,amountDue:0});
+    expect((await service.importPurchases([{entry:body,amountDue:0}]))[0].state).toBe("unchanged");
+    expect((await service.importPurchases([{entry:{...body,htva:200,vatAmount:12,totalTvac:212},amountDue:0}]))[0].state).toBe("conflict");
+    expect((await service.importPurchases([{entry:{...body,supplierStatus:"posted"},amountDue:106}]))[0].state).toBe("conflict");
+    expect(await service.list()).toHaveLength(1);
+    const second = await service.importPurchases([{entry:{...body,number:"BILL/2",odooNumber:"BILL/2",date:"2026-12-02",supplierStatus:"draft"}}]);
+    expect(second[0].state).toBe("created");
+    expect(await service.getOrFail(second[0].entryId!)).toMatchObject({paid:false,paymentStatus:"unknown"});
+  });
+
   it("refuses to mark a reversed sales invoice paid", async () => {
     const reversed = await service.create(sale({ reversed: true, paid: false }));
     await expect(service.patch(reversed.entryId, { paid:true })).rejects.toBeInstanceOf(BadRequestException);
