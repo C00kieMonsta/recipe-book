@@ -24,6 +24,14 @@ const schema = z.object({
   S3_BUCKET: z.string().min(1),
   ADMIN_CREDENTIALS: z.string().min(1),
   JWT_SECRET: z.string().min(32),
+  API_KEYS: z.preprocess(
+    (value) => typeof value === "string" && value.trim() ? JSON.parse(value) : [],
+    z.array(z.object({
+      name: z.string().min(1),
+      sha256: z.string().regex(/^[a-f0-9]{64}$/),
+      access: z.enum(["read", "write"]),
+    }).strict()),
+  ),
   NODE_ENV: optionalString,
   OPENAI_API_KEY: optionalString,
   OPENAI_API_KEY_PARAMETER: optionalString,

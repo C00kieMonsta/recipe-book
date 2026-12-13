@@ -52,6 +52,7 @@ LEDGER_TABLE=$(ssm_get "LEDGER_TABLE")
 S3_BUCKET=$(ssm_get "S3_BUCKET")
 ADMIN_CREDENTIALS=$(ssm_get "ADMIN_CREDENTIALS")
 JWT_SECRET=$(ssm_get "JWT_SECRET")
+API_KEYS=$(ssm_get "API_KEYS" 2>/dev/null || echo '[]')
 
 # ── Clone repo ────────────────────────────────────────────────────────────
 log "Cloning repository..."
@@ -75,6 +76,7 @@ LEDGER_TABLE=${LEDGER_TABLE}
 S3_BUCKET=${S3_BUCKET}
 ADMIN_CREDENTIALS=${ADMIN_CREDENTIALS}
 JWT_SECRET=${JWT_SECRET}
+API_KEYS=${API_KEYS}
 EOF
 chown "$APP_USER:$APP_USER" "${APP_DIR}/apps/backend/.env"
 chmod 600 "${APP_DIR}/apps/backend/.env"

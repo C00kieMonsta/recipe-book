@@ -199,6 +199,7 @@ jobs:
             S3_BUCKET=$(ssm_get S3_BUCKET)
             ADMIN_CREDENTIALS=$(ssm_get ADMIN_CREDENTIALS)
             JWT_SECRET=$(ssm_get JWT_SECRET)
+            API_KEYS=$(ssm_get API_KEYS 2>/dev/null || echo '[]')
             OPENAI_API_KEY_PARAMETER=$(ssm_exists OPENAI_API_KEY)
             OPENAI_MODEL=$(ssm_get OPENAI_MODEL)
             ENVEOF

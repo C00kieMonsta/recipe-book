@@ -186,6 +186,7 @@ Stored in AWS SSM Parameter Store under `/la-table-amelie/production/*` and writ
 | `S3_BUCKET` | S3 bucket for recipe photos |
 | `ADMIN_CREDENTIALS` | JSON array of `{email, hash}` (bcrypt) |
 | `JWT_SECRET` | HS256 signing secret (32+ chars). Signs the login and refresh tokens; rotating it logs every admin out |
+| `API_KEYS` | Optional JSON array of `{name, sha256, access}` for API clients. `access` is `read` or `write`. Store only key hashes. See [MCP access](docs/MCP.md) |
 | `OPENAI_API_KEY_PARAMETER` | Name of the SSM SecureString holding the OpenAI key. The deploy sets it when the parameter exists; with `NODE_ENV=production` the API defaults to `/la-table-amelie/production/OPENAI_API_KEY` anyway. See « Assistant » |
 | `OPENAI_MODEL` | Optional Responses-API model id (default `gpt-5.6-terra`). Read from SSM by the deploy, empty means the default |
 | `OPENAI_API_KEY` | Local only. Never set it in SSM or in `.env` on the server; see « Assistant » |
@@ -337,6 +338,9 @@ pnpm dev:backend
 ## Local Development
 
 ```bash
+# Select the Node.js version from .nvmrc (install it with nvm install if needed)
+nvm use
+
 # Install dependencies
 pnpm install
 
@@ -346,9 +350,13 @@ pnpm build:types
 # Start backend (http://localhost:3001)
 pnpm dev:backend
 
-# Start frontend (http://localhost:5173)
-pnpm dev:frontend
+# Start frontend in a second terminal (http://localhost:5173)
+pnpm dev:web
 ```
+
+Run `nvm use` in each terminal. `pnpm dev:frontend` also starts the frontend.
+
+For Codex access to the production API, see [MCP access](docs/MCP.md). Generate a separate production key for each person with `pnpm mcp:key`. Raw keys stay in local files.
 
 The backend connects to real AWS DynamoDB by default. To use DynamoDB Local instead, add `DDB_ENDPOINT=http://localhost:8000` to `apps/backend/.env`.
 

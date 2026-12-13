@@ -1,4 +1,5 @@
-import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from "@nestjs/common";
+import { CanActivate, ExecutionContext, ForbiddenException, Injectable, UnauthorizedException } from "@nestjs/common";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { verify, type JwtPayload } from "jsonwebtoken";
 import type { Request } from "express";
 import { ConfigService } from "../config/config.service";
@@ -14,6 +15,17 @@ export class AdminGuard implements CanActivate {
     if (!authHeader?.startsWith("Bearer ")) throw new UnauthorizedException("Missing token");
 
     const token = authHeader.slice(7);
+    if (token.startsWith("rbk_")) {
+      const digest = createHash("sha256").update(token).digest();
+      const key = this.config.get("API_KEYS").find((entry) =>
+        timingSafeEqual(digest, Buffer.from(entry.sha256, "hex")),
+      );
+      if (!key) throw new UnauthorizedException("Invalid API key");
+      if (key.access === "read" && !["GET", "HEAD", "OPTIONS"].includes(req.method)) {
+        throw new ForbiddenException("This API key has read access only");
+      }
+      return true;
+    }
     let payload: string | JwtPayload;
     try {
       payload = verify(token, this.config.get("JWT_SECRET"));
