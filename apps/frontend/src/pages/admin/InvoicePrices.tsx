@@ -108,6 +108,39 @@ export default function InvoicePrices() {
         >
           Actualiser
         </Button>
+        <Button
+          disabled={busy || !data?.missingLines.some((s) => s.hasPdf)}
+          variant="default"
+          onClick={() =>
+            void run(async () => {
+              const invoices =
+                data?.missingLines.filter(
+                  (s) => s.hasPdf && (!supplier || s.supplier === supplier),
+                ) ?? [];
+              let count = 0;
+              const failures: string[] = [];
+              for (const [index, invoice] of invoices.entries()) {
+                setMessage(
+                  `Lecture ${index + 1}/${invoices.length} : ${invoice.supplier} · ${invoice.number}`,
+                );
+                try {
+                  setData(await api.invoicePrices.read(invoice.entryId));
+                  count++;
+                } catch (e) {
+                  failures.push(
+                    `${invoice.number} : ${e instanceof Error ? e.message : String(e)}`,
+                  );
+                }
+              }
+              setMessage(
+                `${count} PDF lus. Les prix proposés restent à confirmer.`,
+              );
+              if (failures.length) setError(failures.join(" · "));
+            })
+          }
+        >
+          Lire les PDF disponibles
+        </Button>
         <input
           ref={file}
           type="file"

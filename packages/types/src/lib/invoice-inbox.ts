@@ -337,7 +337,7 @@ export function mapExtractedInvoice(
     ...(x.items?.length
       ? {
           purchaseItems: x.items
-            .filter((item) => item.label.trim())
+            .filter((item) => item.label.trim() && (item.quantity === null || item.quantity >= 0))
             .map((item, index) => ({
               ...item,
               label: item.label.trim(),

@@ -657,3 +657,16 @@ describe("inbox DTOs", () => {
     );
   });
 });
+
+describe("supplier returns inside an active invoice", () => {
+  it("keeps invoice totals while excluding negative-quantity returns from stock purchase lines", () => {
+    const invoice = read({items:[
+      {label:"Carotte",quantity:5,unit:"kg",htva:10},
+      {label:"Retour consigne",quantity:-1,unit:"pièce",htva:-3.86},
+    ]});
+    expect(extractedInvoiceSchema.safeParse(invoice).success).toBe(true);
+    const result = mapExtractedInvoice(invoice,ctx());
+    expect(result.entry).toMatchObject({htva:100,totalTvac:121,purchaseItems:[{label:"Carotte",quantity:5}]});
+    expect(createLedgerEntrySchema.safeParse(result.entry).success).toBe(true);
+  });
+});

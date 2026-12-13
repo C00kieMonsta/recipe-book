@@ -140,6 +140,21 @@ describe("Invoice price review", () => {
     await expect(controller.apply(body)).rejects.toThrow("plus récente");
     expect(ddb.transactWrite).not.toHaveBeenCalled();
   });
+  it("recognizes the VDS file prefix while keeping the printed document number exact", async () => {
+    const { controller, inbox } = setup({
+      number: "3Fact-27017777",
+      purchaseItems: [],
+    });
+    inbox.readPurchaseLines.mockResolvedValue({
+      number: "27017777",
+      date: entry.date,
+      currency: "EUR",
+      htva: 10,
+      confidence: 0.95,
+      items: entry.purchaseItems,
+    });
+    expect((await controller.readPdf("bill")).sources).toHaveLength(1);
+  });
   it("reads attached PDF lines only when identity, date, currency and totals match the existing bill", async () => {
     const { controller, inbox, ddb } = setup({ purchaseItems: [] });
     inbox.readPurchaseLines.mockResolvedValue({

@@ -141,9 +141,14 @@ export class InboxService {
     if (entry.book !== "achats" || !entry.attachment) throw new BadRequestException("PDF de facture fournisseur manquant.");
     const object = await this.store.get(entry.attachment.key);
     if (object.body.length > MAX_INBOX_BYTES) throw new BadRequestException("Facture trop volumineuse.");
-    return extractInvoice(await this.client(), this.config.get("OPENAI_MODEL") ?? DEFAULT_OPENAI_MODEL, entryId, {
-      body: object.body, contentType: object.contentType, filename: entry.attachment.name,
-    });
+    try {
+      return await extractInvoice(await this.client(), this.config.get("OPENAI_MODEL") ?? DEFAULT_OPENAI_MODEL, entryId, {
+        body: object.body, contentType: object.contentType, filename: entry.attachment.name,
+      }, 12000);
+    } catch (error) {
+      if (error instanceof ExtractUpstreamError) throw new BadGatewayException({ code: "ASSISTANT_UPSTREAM", message: error.message });
+      throw error;
+    }
   }
 
   async extract(inboxId: string): Promise<InboxProposal> {

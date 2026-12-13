@@ -242,7 +242,7 @@ export const extractedInvoiceSchema = z
         z
           .object({
             label: z.string().max(200),
-            quantity: z.number().nonnegative().nullable(),
+            quantity: z.number().nullable(),
             unit: z.string().max(40).nullable(),
             htva: z.number().nullable(),
           })

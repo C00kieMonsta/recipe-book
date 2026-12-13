@@ -121,7 +121,10 @@ export class InvoicePricesController {
         )
         .map((s) => [
           s.sourceId as string,
-          s.applied as InvoicePriceSource["applied"],
+          {
+            fingerprint: s.fingerprint as string,
+            applied: s.applied as InvoicePriceSource["applied"],
+          },
         ]),
     );
     const mappings = settings
@@ -201,7 +204,10 @@ export class InvoicePricesController {
               ]),
             ],
             normalized: invoiceQuantity(s.line.quantity, s.line.unit),
-            applied: data.applied.get(s.sourceId),
+            applied:
+              data.applied.get(s.sourceId)?.fingerprint === s.fingerprint
+                ? data.applied.get(s.sourceId)?.applied
+                : undefined,
           };
         }),
     };
@@ -214,11 +220,15 @@ export class InvoicePricesController {
     if (!e || !usablePriceInvoice(e) || !e.supplier)
       throw new BadRequestException("Facture fournisseur active requise.");
     const x = await this.inbox.readPurchaseLines(entryId);
+    const reference = (value: string) => {
+      const normalized = invoicePriceName(value);
+      // Odoo/Gmail keeps the VDS file prefix; the printed N° Document contains digits only.
+      return invoicePriceSupplier(e.supplier!) === "vds"
+        ? normalized.replace(/^3fact(?=\d)/, "")
+        : normalized;
+    };
     const sameNumber = [e.number, e.supplierReference, e.odooNumber].some(
-      (n) =>
-        n &&
-        n.replace(/[^a-z0-9]/gi, "").toLowerCase() ===
-          (x.number ?? "").replace(/[^a-z0-9]/gi, "").toLowerCase(),
+      (n) => n && reference(n) === reference(x.number ?? ""),
     );
     if (
       x.confidence < 0.7 ||
@@ -231,14 +241,19 @@ export class InvoicePricesController {
       x.kindGuess === "note_de_credit"
     )
       throw new BadRequestException(
-        "Le PDF ne correspond pas avec certitude au numéro, à la date et au total HTVA de cette facture. Vérifiez le document dans la comptabilité.",
+        `Le PDF ne correspond pas avec certitude à cette facture. Lecture : n° ${x.number ?? "?"}, date ${x.date ?? "?"}, HTVA ${x.htva ?? "?"} ${x.currency ?? "?"}. Vérifiez le document dans la comptabilité.`,
       );
     if (!x.items?.length)
       throw new BadRequestException(
         "Aucune ligne détaillée lisible dans ce PDF. Importez un export Odoo détaillé.",
       );
     for (const [index, item] of x.items.entries()) {
-      if (item.htva === null || item.htva <= 0) continue;
+      if (
+        item.htva === null ||
+        item.htva <= 0 ||
+        (item.quantity !== null && item.quantity <= 0)
+      )
+        continue;
       const sourceId = hash([entryId, "pdf", index]);
       const row = {
         sourceId,
@@ -371,6 +386,7 @@ export class InvoicePricesController {
             Item: {
               settingsId: `invoice-price-applied#${sourceId}`,
               sourceId,
+              fingerprint,
               applied: { ingredientId, price, appliedAt: now },
               source: priceInvoice,
               previousPrice: ingredient.price,

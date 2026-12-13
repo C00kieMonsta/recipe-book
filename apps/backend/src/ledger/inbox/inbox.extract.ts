@@ -338,6 +338,7 @@ export async function extractInvoice(
   model: string,
   inboxId: string,
   file: InboxFile,
+  maxOutputTokens: number = EXTRACT_MAX_OUTPUT_TOKENS,
 ): Promise<ExtractedInvoice> {
   if (isHeic(file.contentType))
     throw new ExtractUpstreamError(HEIC_UNSUPPORTED);
@@ -345,7 +346,7 @@ export async function extractInvoice(
   const signal = AbortSignal.timeout(EXTRACT_TIMEOUT_MS);
   try {
     const response = await client.responses.create(
-      buildExtractParams(model, file),
+      { ...buildExtractParams(model, file), max_output_tokens: maxOutputTokens },
       { signal, timeout: EXTRACT_TIMEOUT_MS },
     );
     if (response.status === "incomplete")
