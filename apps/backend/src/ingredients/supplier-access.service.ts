@@ -61,6 +61,24 @@ export class SupplierAccessService {
     }
     return request;
   }
+  async terroiristProduct(html:string, session:(url:URL, init?:RequestInit)=>Promise<Response>, sku?:string) {
+    const raw=html.match(/<script[^>]+id="catalog-v2-config"[^>]*>([\s\S]*?)<\/script>/)?.[1];
+    if(!raw)throw new Error("Fiche Terroirist non disponible");
+    const config=JSON.parse(raw);
+    if(!config.detailID)throw new Error("Utilisez le lien /product/ du produit Terroirist");
+    const endpoint=new URL(config.endpoint,"https://shop.terroirist.be");
+    if(endpoint.pathname!=="/sql/user/sql_webshop_catalog_ajax.php")throw new Error("Catalogue Terroirist inconnu");
+    const response=await session(endpoint,{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded",accept:"application/json"},body:new URLSearchParams({action:"detail",catalog_csrf:config.csrf,catalog_page:config.page,catalogLoader:config.loader,productID:String(config.detailID),"filters[perPage]":"24"})});
+    if(!response.ok)throw new Error("Prix Terroirist non accessible");
+    const data=await response.json();
+    const product=data.product;
+    if(!product || data.context?.hidePrices || typeof data.context?.incVat!=="boolean")throw new Error("Prix Terroirist masqué ou taxe indéterminée");
+    const variants=product.variants?.filter((v:{id:number})=>!sku||String(v.id)===sku);
+    if(!variants || variants.length!==1)throw new Error("Précisez la référence de la variante Terroirist");
+    const variant=variants[0]; const packagePrice=Number(variant.price?.orderPrice);
+    if(!variant.buyable || !Number.isFinite(packagePrice)||packagePrice<=0)throw new Error("Produit Terroirist indisponible");
+    return {productName:String(product.name).slice(0,300),packagePrice,taxIncluded:data.context.incVat as boolean};
+  }
   async test(supplier:string) {
     try {const session=await this.session(supplier);const url=({Terroirist:"https://shop.terroirist.be/webshop?dmID=890",Vds:"https://vds-food.com/fr/",Barn:"https://the-barn-biomarket.myshopify.com/",Notenschop:"https://www.denotenshop.be/",Delhaize:"https://www.delhaize.be/"} as Record<string,string>)[supplier];const r=await session(new URL(url));const html=await r.text();if(!r.ok||html.includes("Le webshop est actuellement fermé"))throw new Error("Catalogue fournisseur indisponible");return {supplier,ok:true,message:"Accès au catalogue vérifié"};}
     catch {return {supplier,ok:false,message:supplier==="Delhaize"?"Connexion interactive Delhaize nécessaire": "Connexion ou catalogue fournisseur indisponible"};}

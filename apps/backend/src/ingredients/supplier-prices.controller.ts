@@ -67,8 +67,10 @@ export class SupplierPricesController {
       let size = 0; const chunks: Uint8Array[] = [];
       const deadline = setTimeout(() => { void reader.cancel(); }, 15000);
       try { while (true) { const r = await reader.read(); if (r.done) break; size += r.value.length; if (size > 2500000) { await reader.cancel(); throw new Error("Page trop volumineuse"); } chunks.push(r.value); } } finally { clearTimeout(deadline); }
-      const quote = extractProductPrice(Buffer.concat(chunks).toString("utf8"), link.productSku);
-      const price = Math.round(quote.packagePrice / link.quantity / (link.taxIncluded ? 1 + link.vatRate / 100 : 1) * 10000) / 10000;
+      const html=Buffer.concat(chunks).toString("utf8");
+      const quote = link.supplier === "Terroirist" ? await this.access.terroiristProduct(html, session, link.productSku) : extractProductPrice(html, link.productSku);
+      const taxIncluded = "taxIncluded" in quote ? quote.taxIncluded : link.taxIncluded;
+      const price = Math.round(quote.packagePrice / link.quantity / (taxIncluded ? 1 + link.vatRate / 100 : 1) * 10000) / 10000;
       const next: SupplierPriceLink = { ...link, error: undefined, quote: { ...quote, price, fetchedAt: new Date().toISOString() } };
       await this.ddb.update(this.ddb.tables.settings, this.key(id), { link: next });
       return next;
