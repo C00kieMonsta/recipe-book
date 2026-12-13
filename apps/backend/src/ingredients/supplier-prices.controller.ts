@@ -53,8 +53,7 @@ export class SupplierPricesController {
       }
       if(supplier==="Barn"){
         const url=new URL("https://the-barn-biomarket.myshopify.com/search/suggest.json");
-        const terms:Record<string,string>={"amandes":"amandelen","amandes effilées":"amandelschaafsel","amande en poudre":"amandelmeel","amandes en poudre barn":"amandelmeel","abricot séché":"gedroogde abrikozen","noix de cajou":"cashewnoten","noisettes":"hazelnoten","pistaches":"pistachenoten","noix":"walnoten","pignons de pin":"pijnboompitten","graines de courge":"pompoenpitten","graines de tournesol":"zonnebloempitten","raisins secs":"rozijnen"};
-      url.searchParams.set("q",terms[ingredient.name.toLowerCase()]??ingredient.name);url.searchParams.set("resources[type]","product");url.searchParams.set("resources[limit]","8");
+        url.searchParams.set("q",ingredient.name);url.searchParams.set("resources[type]","product");url.searchParams.set("resources[limit]","8");
         const response=await session(url);
         if(!response.ok)throw new Error("Recherche Barn indisponible");
         const data=await response.json();
