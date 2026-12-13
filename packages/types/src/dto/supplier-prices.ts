@@ -4,6 +4,7 @@ export const supplierPriceLinkSchema = z.object({
   ingredientId: z.string().min(1), supplier: z.enum(PRICE_SUPPLIERS),
   url: z.string().url().max(1000),
   productSku: z.string().trim().max(100).optional(),
+  shopifyVariantId: z.string().regex(/^[1-9]\d{0,15}$/).optional(),
   quantity: z.number().positive().max(100000),
   unit: z.enum(["€/kg", "€/l", "€/pièce", "€/botte"]),
   vatRate: z.union([z.literal(0), z.literal(6), z.literal(12), z.literal(21)]),

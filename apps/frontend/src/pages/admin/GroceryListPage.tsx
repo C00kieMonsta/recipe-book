@@ -29,6 +29,7 @@ import {
   useMenu,
 } from "@/components/ui";
 import GroceryFromEventsDialog from "@/components/admin/GroceryFromEventsDialog";
+import BarnBasketDialog from "@/components/admin/BarnBasketDialog";
 import { fmt, fmtUnitPrice } from "@/lib/recipe-helpers";
 import { defaultGroceryStorage } from "@/lib/grocery";
 import { jsPDF } from "jspdf";
@@ -51,6 +52,7 @@ export default function GroceryListPage() {
   const [settingsSuppliers, setSettingsSuppliers] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [preparingBasket, setPreparingBasket] = useState(false);
   const [addingIng, setAddingIng] = useState(false);
   const [newIngId, setNewIngId] = useState("");
   const [newIngQty, setNewIngQty] = useState(0);
@@ -453,6 +455,7 @@ export default function GroceryListPage() {
         actions={
           <>
             <ActionMenu items={menuItems} title={title} />
+            <Button variant="default" size="md" icon={<ShoppingCart />} disabled={!items.some(i => i.supplier === "Barn" && !i.checked && i.totalQty > (i.haveQty ?? 0))} onClick={() => setPreparingBasket(true)}>Préparer le panier Barn</Button>
             <Button variant="default" size="md" icon={<Printer />} onClick={() => window.print()} className="hidden md:inline-flex">Imprimer</Button>
           </>
         }
@@ -466,6 +469,7 @@ export default function GroceryListPage() {
         }
       />
 
+      {preparingBasket && <BarnBasketDialog items={items} onClose={() => setPreparingBasket(false)} />}
       {items.length === 0 && !addingIng && (
         <EmptyState message="Aucun ingrédient. Les événements de cette période n'ont pas de recette au menu, ou ajoutez des ingrédients à la main." action={{ label: "+ Ajouter un ingrédient", onClick: () => setAddingIng(true) }} />
       )}

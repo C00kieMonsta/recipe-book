@@ -7,6 +7,7 @@ import type {
   EventRecipeLine,
   EventTask,
   GroceryList,
+  GroceryListItem,
   Client,
   LedgerEntry,
   CreateClientRequest,
@@ -265,6 +266,11 @@ function importQuery(options?: Partial<ImportIngredientsOptions>): string {
 
 // ── API ─────────────────────────────────────────────────────────────────────
 export const api = {
+  barnBasket: {
+    search: (q: string) => request<import("@packages/types").BarnSearchResult>(`/admin/supplier-baskets/barn/search?q=${encodeURIComponent(q)}`),
+    product: (url: string) => request<import("@packages/types").BarnProduct>(`/admin/supplier-baskets/barn/product?url=${encodeURIComponent(url)}`),
+    preview: (items: GroceryListItem[]) => request<import("@packages/types").BarnBasketPreview>("/admin/supplier-baskets/barn/preview", json("POST", { items })),
+  },
   supplierPrices: {
     discover: (body: {ingredientId:string;supplier:import("@packages/types").SupplierPriceLinkInput["supplier"]}) => request<import("@packages/types").SupplierDiscoveryResult>("/admin/supplier-prices/discover",json("POST",body)),
     accounts: () => request<{supplier:string;configured:boolean}[]>("/admin/supplier-prices/accounts"),
