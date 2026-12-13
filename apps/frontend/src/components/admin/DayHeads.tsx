@@ -44,7 +44,7 @@ export default function DayHeads({ dates, columns = 7, showTeam = true, plan, st
       className={cn("relative grid gap-2 bg-background pb-1", columns === 4 ? "grid-cols-[repeat(4,minmax(0,1fr))]" : "grid-cols-[repeat(7,minmax(0,1fr))]")}
     >
       {dates.map((date, i) => {
-        const day = plan?.days[i];
+        const day = plan?.days.find((entry) => entry.date === date);
         const isToday = date === today;
         const isSelected = date === selected;
         const past = date < today && !isSelected;

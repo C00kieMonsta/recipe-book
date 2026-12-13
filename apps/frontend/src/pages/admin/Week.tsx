@@ -848,8 +848,6 @@ export default function Week() {
       )}
       filters={filterChips}
       dates={dates}
-      columns={4}
-      showTeam={false}
       counts={counts}
       today={today}
       stripHref={dayUrl}
@@ -893,9 +891,11 @@ export default function Week() {
   ) : undefined;
 
   // The seven heads of the laptop columns, one sticky row shared with the day page.
-  const heads = (
+  const heads = (block: string[]) => (
     <DayHeads
-      dates={dates}
+      dates={block}
+      columns={4}
+      showTeam={false}
       plan={loading ? undefined : plan}
       started={started}
       today={today}
@@ -919,8 +919,6 @@ export default function Week() {
       bar={bar}
       error={error}
       callouts={callouts}
-      heads={heads}
-      stickyHeads
       onTouchStart={onTouchStart}
       onTouchEnd={onTouchEnd}
     >
@@ -928,19 +926,22 @@ export default function Week() {
         <p className="mt-6 text-sm text-muted-foreground">Chargement…</p>
       )}
 
-      {/* Columns (laptop and landscape tablet): seven column bodies under the heads row */}
+      {/* Two blocks, each with its own date headers above the corresponding day columns. */}
       {!loading && (
-        <div className="hidden grid-cols-[repeat(4,minmax(0,1fr))] gap-2 cols:grid print:hidden">
-          {plan.days.map((day, i) => {
+        <div className="mt-4 hidden space-y-5 cols:block print:hidden">
+          {[0, 4].map((offset) => <section key={offset}>
+          {heads(dates.slice(offset, offset + 4))}
+          <div className="grid grid-cols-[repeat(4,minmax(0,1fr))] gap-2">
+          {plan.days.slice(offset, offset + 4).map((day, i) => {
             const past = day.date < today;
-            const shared = rowShared(false, i >= 4 ? "right" : "left");
+            const shared = rowShared(false, i >= 2 ? "right" : "left");
             const taskEventId = taskEventFor(day.date);
             const dropHere = Boolean(drag) && dropDay === day.date;
             return (
-              <div key={day.date} className={`group min-w-0 min-h-[calc(100vh-14rem)] ${past ? "opacity-60 hover:opacity-100 focus-within:opacity-100" : ""}`}>
+              <div key={day.date} className={`group min-w-0 ${past ? "opacity-60 hover:opacity-100 focus-within:opacity-100" : ""}`}>
                 <div
                   data-drop-day={day.date}
-                  className={cn("flex min-h-[calc(100vh-14rem)] flex-col space-y-2 rounded-lg px-0.5 pb-2", (dropHere || lift.dragging) && "bg-selected", lift.target === day.date && "ring-2 ring-inset ring-primary")}
+                  className={cn("flex min-h-32 flex-col space-y-2 rounded-lg px-0.5 pb-2", (dropHere || lift.dragging) && "bg-selected", lift.target === day.date && "ring-2 ring-inset ring-primary")}
                   onDragOver={canDrag && drag ? (e) => { e.preventDefault(); setDropDay(day.date); } : undefined}
                   onDrop={canDrag && drag ? (e) => { e.preventDefault(); dropOn(day.date); } : undefined}
                 >
@@ -1027,6 +1028,8 @@ export default function Week() {
               </div>
             );
           })}
+          </div>
+          </section>)}
         </div>
       )}
 
