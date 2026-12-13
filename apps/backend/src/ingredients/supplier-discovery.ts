@@ -9,7 +9,7 @@ export function packFromTitle(name:string): Pick<SupplierProductCandidate,"quant
 }
 export function notenshopSearch(html:string): SupplierProductCandidate[] {
   const candidates:SupplierProductCandidate[]=[];
-  for(const match of html.matchAll(/<a\b([^>]*class=["'][^"']*product-item-link[^"']*["'][^>]*)>([\s\S]*?)<\/a>/gi)) {
+  for(const match of html.matchAll(/<a\b([^>]*class=["'][^"']*(?:product-item-link|product-card__name)[^"']*["'][^>]*)>([\s\S]*?)<\/a>/gi)) {
     const raw=match[1].match(/href=["']([^"']+)["']/)?.[1]; if(!raw)continue;
     const url=new URL(raw,"https://www.denotenshop.be");
     if(url.hostname!=="www.denotenshop.be"||url.protocol!=="https:")continue;

@@ -8,7 +8,7 @@ describe("Supplier discovery",()=>{
   expect(packFromTitle("Amandes")).toEqual({});
  });
  it("keeps only product links on the expected supplier domain",()=>{
- const html='<a class="product-item-link" href="https://www.denotenshop.be/amandelen.html">Amandelen</a><a href="https://evil.example/" class="product-item-link">Other</a>';
+ const html='<a class="product-card__name leading-5" href="https://www.denotenshop.be/amandelen.html">Amandelen</a><a href="https://evil.example/" class="product-item-link">Other</a>';
  expect(notenshopSearch(html)).toEqual([{name:"Amandelen",url:"https://www.denotenshop.be/amandelen.html",taxIncluded:true}]);
  });
 });
