@@ -61,10 +61,17 @@ export class SupplierAccessService {
     }
     return request;
   }
-  async terroiristProduct(html:string, session:(url:URL, init?:RequestInit)=>Promise<Response>, sku?:string) {
-    const raw=html.match(/<script[^>]+id="catalog-v2-config"[^>]*>([\s\S]*?)<\/script>/)?.[1];
+  async terroiristProduct(html:string, session:(url:URL, init?:RequestInit)=>Promise<Response>, sku?:string, productPageUrl?:string) {
+    let raw=html.match(/<script[^>]+id="catalog-v2-config"[^>]*>([\s\S]*?)<\/script>/)?.[1];
+    const productId=productPageUrl ? new URL(productPageUrl).pathname.match(/^\/product\/(\d+)\/?$/)?.[1] : undefined;
+    if(!raw && productId) {
+      const page=await session(new URL("https://shop.terroirist.be/webshop?dmID=890"));
+      const pageHtml=await page.text();
+      raw=pageHtml.match(/<script[^>]+id="catalog-v2-config"[^>]*>([\s\S]*?)<\/script>/)?.[1];
+    }
     if(!raw)throw new Error("Fiche Terroirist non disponible");
     const config=JSON.parse(raw);
+    config.detailID=config.detailID??productId;
     if(!config.detailID)throw new Error("Utilisez le lien /product/ du produit Terroirist");
     const endpoint=new URL(config.endpoint,"https://shop.terroirist.be");
     if(endpoint.pathname!=="/sql/user/sql_webshop_catalog_ajax.php")throw new Error("Catalogue Terroirist inconnu");
