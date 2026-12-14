@@ -1,5 +1,58 @@
 import { findRoute } from "./catalogue.mjs";
 
+export function networkFailure(error, url) {
+  const causes = [error, error?.cause, ...(error?.cause?.errors ?? [])].filter(
+    Boolean,
+  );
+  const codes = new Set([
+    "ENOTFOUND",
+    "EAI_AGAIN",
+    "ECONNREFUSED",
+    "ECONNRESET",
+    "ETIMEDOUT",
+    "ENETUNREACH",
+    "EHOSTUNREACH",
+    "EPERM",
+    "EACCES",
+    "UND_ERR_CONNECT_TIMEOUT",
+    "UND_ERR_SOCKET",
+    "CERT_HAS_EXPIRED",
+    "DEPTH_ZERO_SELF_SIGNED_CERT",
+    "SELF_SIGNED_CERT_IN_CHAIN",
+    "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+    "ERR_TLS_CERT_ALTNAME_INVALID",
+  ]);
+  const cause = causes.find((item) => codes.has(item.code));
+  const code =
+    cause?.code ??
+    (error?.name === "TimeoutError"
+      ? "ETIMEDOUT"
+      : error?.name === "AbortError"
+        ? "ABORTED"
+        : "NETWORK_ERROR");
+  const hostname =
+    typeof cause?.hostname === "string" &&
+    /^[a-zA-Z0-9.:[\]_-]{1,253}$/.test(cause.hostname)
+      ? cause.hostname
+      : url.hostname;
+  let detail =
+    "The connection failed. Check this computer's connection and the MCP process's network settings.";
+  if (["ENOTFOUND", "EAI_AGAIN"].includes(code))
+    detail =
+      "DNS lookup failed. Check the hostname, this computer's DNS resolver, and the MCP process's network settings. This error alone does not prove sandbox blocking.";
+  else if (["EPERM", "EACCES"].includes(code))
+    detail =
+      "The runtime denied a network operation. Check the permissions of the process running this MCP.";
+  else if (["ETIMEDOUT", "UND_ERR_CONNECT_TIMEOUT"].includes(code))
+    detail =
+      "The connection timed out. Check routing, firewall, VPN, and proxy settings.";
+  else if (code === "ABORTED") detail = "The request was cancelled.";
+  else if (code.includes("CERT") || code.includes("SELF_SIGNED"))
+    detail =
+      "TLS certificate verification failed. Check the certificate and any HTTPS inspection proxy.";
+  return { code, hostname, detail };
+}
+
 export function apiConfig(env = process.env) {
   if (!env.RECIPE_BOOK_API_URL || !env.RECIPE_BOOK_API_KEY)
     throw new Error(
@@ -35,7 +88,7 @@ export function createApi(config, fetcher = fetch) {
   return async function request(
     method,
     path,
-    { query = {}, body, form, signal } = {},
+    { query = {}, body, form, signal, timeoutMs = 45_000 } = {},
   ) {
     const route = findRoute(method, path);
     if (config.readOnly && method !== "GET")
@@ -59,6 +112,7 @@ export function createApi(config, fetcher = fetch) {
     for (const [key, value] of Object.entries(query))
       url.searchParams.set(key, String(value));
     let response;
+    let responseText;
     try {
       response = await fetcher(url, {
         method,
@@ -69,19 +123,24 @@ export function createApi(config, fetcher = fetch) {
         body: form ?? (body !== undefined ? JSON.stringify(body) : undefined),
         redirect: "error",
         signal: AbortSignal.any([
-          AbortSignal.timeout(45_000),
+          AbortSignal.timeout(timeoutMs),
           ...(signal ? [signal] : []),
         ]),
       });
-    } catch {
-      throw new Error(
-        `API request failed: ${method} ${path}. Check the API URL, connection, and backend status. Writes are not retried automatically.`,
+      responseText = await response.text();
+    } catch (cause) {
+      const { code, hostname, detail } = networkFailure(cause, url);
+      const error = new Error(
+        `API request failed: ${method} ${path}. ${code} for ${hostname}. ${detail} Writes are not retried automatically.`.replaceAll(
+          config.apiKey,
+          "[redacted]",
+        ),
       );
+      error.code = code;
+      error.hostname = hostname;
+      throw error;
     }
-    const text = (await response.text()).replaceAll(
-      config.apiKey,
-      "[redacted]",
-    );
+    const text = responseText.replaceAll(config.apiKey, "[redacted]");
     let data;
     try {
       data = text ? JSON.parse(text) : null;

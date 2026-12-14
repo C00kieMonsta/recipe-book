@@ -98,6 +98,42 @@ test("does not retry a write when the connection fails", async () => {
   assert.equal(called, 1);
 });
 
+test("DNS errors identify the failed hostname without asserting a sandbox cause or exposing keys", async () => {
+  const api = createApi(config, async () => {
+    throw new TypeError(config.apiKey, {
+      cause: Object.assign(new Error(config.apiKey), {
+        code: "ENOTFOUND",
+        hostname: "example.com",
+      }),
+    });
+  });
+  await assert.rejects(api("GET", "/ingredients"), (error) => {
+    assert.equal(error.code, "ENOTFOUND");
+    assert.equal(error.hostname, "example.com");
+    assert.match(error.message, /ENOTFOUND for example.com/);
+    assert.match(error.message, /does not prove sandbox blocking/);
+    assert.ok(!error.message.includes(config.apiKey));
+    return true;
+  });
+});
+
+test("a failed response body is reported without retrying the request", async () => {
+  let requests = 0;
+  const api = createApi(config, async () => {
+    requests++;
+    return {
+      text: async () => {
+        throw Object.assign(new Error(), { code: "ECONNRESET" });
+      },
+    };
+  });
+  await assert.rejects(
+    api("GET", "/ingredients"),
+    /ECONNRESET for example.com/,
+  );
+  assert.equal(requests, 1);
+});
+
 test("rejects missing credentials, insecure remote URLs and malformed base URLs", () => {
   assert.throws(() => apiConfig({}), /Set RECIPE_BOOK/);
   for (const url of [

@@ -4,6 +4,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { createApi } from "./api.mjs";
 import { catalogue } from "./catalogue.mjs";
+import { diagnose } from "./diagnostics.mjs";
 
 const result = (data) => ({
   content: [{ type: "text", text: JSON.stringify(data) }],
@@ -47,6 +48,16 @@ export function createServer(config, fetcher) {
       };
     }
   };
+  server.registerTool(
+    "api_diagnostics",
+    {
+      description:
+        "Check the actual MCP runtime's DNS, API health, and API key authentication. Reports the configured hostname and network error codes without credentials. Use this tool when a connection fails. A successful check performs no writes.",
+      inputSchema: z.object({}),
+      annotations: readAnnotations,
+    },
+    handle(() => diagnose(config, { fetcher })),
+  );
   server.registerTool(
     "api_routes",
     {

@@ -19,13 +19,52 @@ Place your production credential file at `.env.mcp.local`. Register the server u
 ```sh
 codex mcp add recipe-book -- \
   "$(command -v node)" \
-  "--env-file=$PWD/.env.mcp.local" \
-  "$PWD/apps/mcp/src/index.mjs"
+  --use-env-proxy \
+  "$PWD/apps/mcp/src/index.mjs" \
+  --credentials "$PWD/.env.mcp.local"
 ```
 
 Restart Codex after registration. Use `codex mcp list` to check the configuration. This follows the [official Codex MCP documentation](https://learn.chatgpt.com/docs/extend/mcp?surface=cli). Other MCP clients can use the same executable and arguments for stdio. Start Node directly so pnpm status messages cannot enter the protocol stream.
 
 The MCP client needs the production API URL and its own API key. It does not need AWS credentials, SSH access, admin passwords, or `JWT_SECRET`.
+
+## Set up another laptop without a checkout
+
+Create a portable client from this checkout:
+
+```sh
+pnpm mcp:package
+```
+
+The private archive is `logs/recipe-book-mcp-client.zip`. It includes a bundled server, a setup script, and the credentials from `.env.mcp.local`. The archive and generated folder are ignored by Git. Transfer it only to the intended person. `--credentials` selects another person's credential file; `--output` selects another output folder. Existing output folders and archives are never overwritten.
+
+On the destination laptop, extract the archive to a permanent folder. With Node.js 24.22.1 or a newer 24.x release, open Terminal in that folder and run:
+
+```sh
+node setup.mjs
+```
+
+Setup checks the destination laptop's DNS, API health, and API key before changing Codex configuration. It backs up existing configuration and registers the server using that laptop's own paths. The selected credential file overrides stale inherited API variables. No checkout or package installation is needed on that laptop. Restart Codex after setup, then call `recipe-book`'s `api_diagnostics` tool from the new chat to check the app's runtime too.
+
+Setup enables Node's support for configured HTTP proxy environment variables and forwards their names to the MCP process. Proxy credentials are not copied into Codex configuration or diagnostic reports. DNS failure is reported separately when an HTTP proxy can still reach and authenticate with the API.
+
+To check the connection without changing configuration, use `node setup.mjs --check-only`.
+
+## Diagnose a failed connection
+
+The frontend is `https://dhtfquexi7ws4.cloudfront.net`. The API is `https://d1vq7za6dlbnsc.cloudfront.net/api/admin`. Any domain allow list for the MCP process must include the API hostname. The frontend hostname alone does not provide API access.
+
+From an existing checkout, run:
+
+```sh
+pnpm mcp:check
+```
+
+From the configured MCP, call `api_diagnostics`. Both report the actual API URL, DNS result, HTTP health result, and authentication result. They perform only reads and omit credentials and application data.
+
+`ENOTFOUND` means a hostname lookup failed in that process. It does not identify whether the cause is a misspelled hostname, the computer's resolver, VPN or proxy settings, or execution policy. If the Terminal check succeeds but the MCP tool fails, investigate the Codex process's configuration and execution environment. If both fail DNS, investigate that laptop's hostname and resolver. HTTP 401 means the API was reached and rejected the key. A frontend URL that serves HTML is reported separately.
+
+Server-side HTTP 404 logs show requests that already reached the server. They do not explain a client-side DNS failure. Router login and Windows login paths are outside this MCP's route catalogue.
 
 ## Create and share production keys
 
@@ -69,13 +108,14 @@ Both `.env.mcp.local` and `.env.person.local` patterns are ignored by Git. Backe
 
 ## Tools
 
-| Tool         | Purpose                                                                                                    |
-| ------------ | ---------------------------------------------------------------------------------------------------------- |
-| `api_routes` | Discover operations. Set `resource` and `includeSchemas=true` for request schemas from the shared API DTOs |
-| `api_get`    | Read a relative API path and optional query parameters                                                     |
-| `api_write`  | POST, PATCH, or PUT a JSON request or invoke an action                                                     |
-| `api_delete` | Delete a record or attachment                                                                              |
-| `api_upload` | Upload a local file using multipart form-data                                                              |
+| Tool              | Purpose                                                                                                    |
+| ----------------- | ---------------------------------------------------------------------------------------------------------- |
+| `api_routes`      | Discover operations. Set `resource` and `includeSchemas=true` for request schemas from the shared API DTOs |
+| `api_diagnostics` | Check DNS, API health, and key authentication in the running MCP process                                   |
+| `api_get`         | Read a relative API path and optional query parameters                                                     |
+| `api_write`       | POST, PATCH, or PUT a JSON request or invoke an action                                                     |
+| `api_delete`      | Delete a record or attachment                                                                              |
+| `api_upload`      | Upload a local file using multipart form-data                                                              |
 
 Paths are relative to `/api/admin`. Example: `api_get({"path":"/ingredients"})`. To classify an ingredient, call `api_write({"method":"PATCH","path":"/ingredients/<id>","body":{"storage":"dry"}})`.
 
