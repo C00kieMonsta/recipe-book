@@ -22,7 +22,7 @@ const suggestions: Partial<Record<ChristmasProductId, [string, number][]>> = {
   croquettes: [["Croquettes de crevettes grises maison", 1]],
   huitres: [["Huîtres", 2]],
   gambas: [["Gambas rôties au beurre d’ail et citron, brunoise de légumes racines", 1]],
-  vitello: [["Vitello tonnato, roquette, artichauts grillés, parmesan", 1]],
+  vitello: [["Vitello Tonnato", 1]],
   volaille: [["Roulade de volaille fermière aux pistaches et citron, sauce persane", 1]],
   biche: [["Filet de biche rôti, sauce aux mûres et vin rouge", 1]],
   bar: [["Filet de bar rôti, sauce beurre champagne et citron", 1]],
@@ -30,7 +30,7 @@ const suggestions: Partial<Record<ChristmasProductId, [string, number][]>> = {
   "buffet-froid": [
     ["Saumon fumé doux tranché main — buffet", 1], ["Pain toast brioché — buffet", 1],
     ["Gambas rôties, mayonnaise maison à l’ail — buffet", 1],
-    ["Vitello tonnato, roquette, artichauts grillés, parmesan — buffet", 1],
+    ["Vitello Tonnato", 1],
     ["Magret de canard fumé maison, chicons, bleu doux, pomme verte, vinaigrette balsamique aux agrumes — buffet", 1],
     ["Salade de pommes de terre grenaille, crème moutardée et ail doux — buffet", 1],
     ["Carottes rôties au cumin et fenouil, tahini citron, grenade, pistaches et herbes — buffet", 1],
@@ -44,7 +44,7 @@ export function proposeChristmasMapping(recipes: Recipe[]): ChristmasRecipeMappi
     if (!components) continue;
     // Never silently keep an incomplete suggested tray/buffet, or guess when a name matches twice.
     const matched = components.map(([name, portionsPerUnit]) => {
-      const matches = recipes.filter(recipe => recipe.name === name && recipeCategoriesOf(recipe).includes("Noël 2026"));
+      const matches = recipes.filter(recipe => !recipe.mergedIntoRecipeId && recipe.name === name && recipeCategoriesOf(recipe).includes("Noël 2026"));
       return matches.length === 1 ? { recipeId: matches[0].recipeId, portionsPerUnit } : null;
     });
     if (matched.every(component => component !== null)) result[product.id] = matched;

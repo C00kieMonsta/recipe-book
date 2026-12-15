@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { CHRISTMAS_PRODUCTS, christmasQuantities, fmtQtyText, type AppSettings, type ChristmasOrder, type ChristmasProductId, type ChristmasRecipeMapping, type Ingredient, type Recipe } from "@packages/types";
+import { CHRISTMAS_PRODUCTS, christmasQuantities, fmtQtyText, recipeCategoriesOf, type AppSettings, type ChristmasOrder, type ChristmasProductId, type ChristmasRecipeMapping, type Ingredient, type Recipe } from "@packages/types";
 import { Button, SearchSelect } from "@/components/ui";
 import { api } from "@/lib/api";
 import { christmasGroceryOrders, christmasGroceryPreview, proposeChristmasMapping } from "@/lib/christmas-grocery";
@@ -31,7 +31,7 @@ export default function ChristmasGroceries({ orders, date, onOrdersChanged }: { 
 
   const selectedOrders = useMemo(() => christmasGroceryOrders(orders, date), [orders, date]);
   const preview = useMemo(() => christmasGroceryPreview(selectedOrders, mapping, recipes, ingredients), [selectedOrders, mapping, recipes, ingredients]);
-  const options = useMemo(() => [...recipes].sort((a, b) => Number((b.category ?? b.type) === "Noël 2026") - Number((a.category ?? a.type) === "Noël 2026") || a.name.localeCompare(b.name, "fr")).map(r => ({ value: r.recipeId, label: r.name, detail: `${r.portions} portion(s) par recette${r.portionWeight ? ` · ${r.portionWeight} g/portion` : ""}` })), [recipes]);
+  const options = useMemo(() => recipes.filter(r => !r.mergedIntoRecipeId).sort((a, b) => Number(recipeCategoriesOf(b).includes("Noël 2026")) - Number(recipeCategoriesOf(a).includes("Noël 2026")) || a.name.localeCompare(b.name, "fr")).map(r => ({ value: r.recipeId, label: r.name, detail: `${r.portions} portion(s) par recette${r.portionWeight ? ` · ${r.portionWeight} g/portion` : ""}` })), [recipes]);
   const products = CHRISTMAS_PRODUCTS.filter(p => showAll || christmasQuantities(selectedOrders, p.id) > 0);
   const validComposition = Object.values(mapping).every(parts => parts?.every(p => recipes.some(r => r.recipeId === p.recipeId) && Number.isFinite(p.portionsPerUnit) && p.portionsPerUnit > 0 && p.portionsPerUnit <= 10000));
   const change = (id: ChristmasProductId, parts: NonNullable<ChristmasRecipeMapping[ChristmasProductId]>) => {

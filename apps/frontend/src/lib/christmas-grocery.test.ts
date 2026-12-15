@@ -31,4 +31,9 @@ describe("Christmas grocery generation", () => {
     expect(proposeChristmasMapping([batch, { ...batch, recipeId: "duplicate" }])).toEqual({});
     expect(proposeChristmasMapping([{ ...batch, category: "Entrée" }])).toEqual({});
   });
+  it("suggests the shared Buffet and Noël vitello for the Christmas menu", () => {
+    const vitello = { ...single, name: "Vitello Tonnato", category: "Buffet", categories: ["Buffet", "Noël 2026"] };
+    const merged = { ...vitello, recipeId: "old-vitello", mergedIntoRecipeId: vitello.recipeId };
+    expect(proposeChristmasMapping([vitello, merged]).vitello).toEqual([{ recipeId: vitello.recipeId, portionsPerUnit: 1 }]);
+  });
 });
