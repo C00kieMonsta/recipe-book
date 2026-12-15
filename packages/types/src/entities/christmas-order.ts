@@ -17,6 +17,12 @@ export const CHRISTMAS_PRODUCTS = [
   { id: "buffet-froid", category: "Plats", name: "Buffet froid", price: 55 },
 ] as const;
 export type ChristmasProductId = typeof CHRISTMAS_PRODUCTS[number]["id"];
+/** Portions of a recipe needed for one unit of a catalogue product (e.g. four zakouskis per tray). */
+export interface ChristmasRecipeComponent {
+  recipeId: string;
+  portionsPerUnit: number;
+}
+export type ChristmasRecipeMapping = Partial<Record<ChristmasProductId, ChristmasRecipeComponent[]>>;
 export type ChristmasOrderStatus = "review" | "confirmed" | "collected" | "cancelled";
 export interface ChristmasOrderInput {
   clientName: string;

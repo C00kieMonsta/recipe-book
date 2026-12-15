@@ -1,3 +1,4 @@
+import type { ChristmasRecipeMapping } from "./christmas-order";
 import type { VatRate } from "./ledger";
 
 export type InvoicingMode = "app" | "externe";
@@ -112,6 +113,7 @@ export interface Person {
 
 export interface AppSettings {
   stockAutoConsume?: boolean;
+  christmasRecipeMapping?: ChristmasRecipeMapping;
   settingsId: "global";
   // Served equal to courses and ignored on write; goes away once the merge script has run everywhere.
   recipeCategories: string[];

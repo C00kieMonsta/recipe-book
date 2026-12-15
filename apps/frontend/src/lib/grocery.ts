@@ -58,33 +58,38 @@ export function buildGroceryItems(
   ingredientById: Map<string, Ingredient>,
   opts?: BuildGroceryOptions,
 ): GroceryDraftItem[] {
-  const agg = new Map<string, GroceryDraftItem>();
+  return buildGroceryItemsFromRecipeLines(selectEventsInRange(events, opts).flatMap(ev => ev.recipes ?? []), recipeById, ingredientById);
+}
 
-  for (const ev of selectEventsInRange(events, opts)) {
-    for (const rl of ev.recipes ?? []) {
-      const recipe = recipeById.get(rl.recipeId);
-      if (!recipe) continue;
-      const scale = rl.portions / (recipe.portions || 1);
-      for (const ri of recipe.ingredients) {
-        const ing = ingredientById.get(ri.ingredientId);
-        if (!ing) continue;
-        const key = `${ri.ingredientId}:${ri.unit}`;
-        const scaledQty = ri.qty * scale;
-        const existing = agg.get(key);
-        if (existing) {
-          existing.totalQty += scaledQty;
-        } else {
-          agg.set(key, {
-            ingredientId: ri.ingredientId,
-            name: ing.name,
-            totalQty: scaledQty,
-            unit: ri.unit,
-            supplier: ing.supplier,
-            pricePerUnit: ing.price,
-            priceUnit: ing.unit,
-            storage: ing.storage ?? defaultGroceryStorage(ing.name),
-          });
-        }
+export function buildGroceryItemsFromRecipeLines(
+  lines: readonly { recipeId: string; portions: number }[],
+  recipeById: Map<string, Recipe>,
+  ingredientById: Map<string, Ingredient>,
+): GroceryDraftItem[] {
+  const agg = new Map<string, GroceryDraftItem>();
+  for (const rl of lines) {
+    const recipe = recipeById.get(rl.recipeId);
+    if (!recipe) continue;
+    const scale = rl.portions / (recipe.portions || 1);
+    for (const ri of recipe.ingredients) {
+      const ing = ingredientById.get(ri.ingredientId);
+      if (!ing) continue;
+      const key = `${ri.ingredientId}:${ri.unit}`;
+      const scaledQty = ri.qty * scale;
+      const existing = agg.get(key);
+      if (existing) {
+        existing.totalQty += scaledQty;
+      } else {
+        agg.set(key, {
+          ingredientId: ri.ingredientId,
+          name: ing.name,
+          totalQty: scaledQty,
+          unit: ri.unit,
+          supplier: ing.supplier,
+          pricePerUnit: ing.price,
+          priceUnit: ing.unit,
+          storage: ing.storage ?? defaultGroceryStorage(ing.name),
+        });
       }
     }
   }

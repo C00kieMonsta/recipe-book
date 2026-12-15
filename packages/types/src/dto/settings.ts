@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CHRISTMAS_PRODUCTS } from "../entities/christmas-order";
 import { isoDate, moneyNonnegative, vatRate, yearMonth } from "./primitives";
 
 const settingsSupplierSchema = z.object({
@@ -123,6 +124,9 @@ export const updateSettingsRequestSchema = z.object({
   people: z.array(personSchema).max(30).optional(),
   invoicing: z.enum(["app", "externe"]).optional(),
   stockAutoConsume: z.boolean().optional(),
+  christmasRecipeMapping: z.partialRecord(z.enum(CHRISTMAS_PRODUCTS.map(p => p.id)), z.array(z.object({
+    recipeId: z.string().min(1), portionsPerUnit: z.number().finite().positive().max(10000),
+  }).strict()).max(50)).optional(),
   // The updatedAt the client loaded; when sent, the save is refused with 409 if the document moved since.
   updatedAt: z.string().optional(),
 });

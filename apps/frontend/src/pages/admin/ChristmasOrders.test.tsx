@@ -1,10 +1,11 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import type { ChristmasOrder } from "@packages/types";
+import { MemoryRouter } from "react-router-dom";
+import type { AppSettings, ChristmasOrder, GroceryList, Ingredient, Recipe } from "@packages/types";
 import { api } from "@/lib/api";
 import ChristmasOrders from "./ChristmasOrders";
 
-jest.mock("@/lib/api", () => ({ api: { christmasOrders: { list: jest.fn(), create: jest.fn(), update: jest.fn() } } }));
+jest.mock("@/lib/api", () => ({ api: { christmasOrders: { list: jest.fn(), create: jest.fn(), update: jest.fn() }, recipes: { list: jest.fn() }, ingredients: { list: jest.fn() }, settings: { get: jest.fn(), update: jest.fn() }, groceryLists: { create: jest.fn() } } }));
 jest.mock("@/components/admin/AdminLayout", () => ({ useTopTitle: jest.fn() }));
 let mockCanAccessAccounting = true;
 jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ canAccessAccounting: mockCanAccessAccounting }) }));
@@ -116,4 +117,25 @@ describe("Christmas order confirmation on save", () => {
     expect(container.textContent).not.toContain("€");
     expect(container.textContent).not.toContain("Total catalogue");
   });
+
+  it("creates a saved grocery list using confirmed order quantities and existing recipe yields", async () => {
+    const confirmed = { ...order, status: "confirmed" as const, lines: [{ productId: "saumon-marine" as const, quantity: 3 }] };
+    jest.mocked(api.christmasOrders.list).mockResolvedValue([confirmed, { ...confirmed, orderId: "cancelled", status: "cancelled" }]);
+    const ingredient = { ingredientId: "fish", name: "Saumon", supplier: "Vds", price: 10, unit: "€/kg", storage: "fresh" } as Ingredient;
+    const recipe = { recipeId: "salmon", name: "Saumon mariné maison sous-vide", category: "Noël 2026", portions: 20, portionWeight: 50, ingredients: [{ ingredientId: "fish", qty: 1000, unit: "g", lossPct: 0 }] } as Recipe;
+    const settings = { updatedAt: "stamp", christmasRecipeMapping: { "saumon-marine": [{ recipeId: "salmon", portionsPerUnit: 4 }] } } as AppSettings;
+    jest.mocked(api.recipes.list).mockResolvedValue([recipe]);
+    jest.mocked(api.ingredients.list).mockResolvedValue([ingredient]);
+    jest.mocked(api.settings.get).mockResolvedValue(settings);
+    jest.mocked(api.groceryLists.create).mockResolvedValue({ listId: "christmas-list" } as GroceryList);
+    await act(async () => { root.render(<MemoryRouter><ChristmasOrders /></MemoryRouter>); });
+    await click("Liste de courses");
+    const checkbox = container.querySelector('section[aria-label="Courses Noël"] input[type="checkbox"]') as HTMLInputElement;
+    expect(checkbox.disabled).toBe(false);
+    await act(async () => checkbox.click());
+    await click("Créer la liste de courses");
+    expect(api.groceryLists.create).toHaveBeenCalledWith({ title: "Courses · Noël 2026 · Tous les départs", items: [expect.objectContaining({ ingredientId: "fish", totalQty: 600, checked: false })] });
+    expect(container.querySelector('a[href="/grocery-list?id=christmas-list"]')).not.toBeNull();
+  });
+
 });

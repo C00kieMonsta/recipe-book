@@ -5,6 +5,7 @@ import { useTopTitle } from "@/components/admin/AdminLayout";
 import { Button, PageHeader } from "@/components/ui";
 import { useAuth } from "@/contexts/AuthContext";
 import ChristmasRevenue from "./ChristmasRevenue";
+import ChristmasGroceries from "./ChristmasGroceries";
 
 const labels: Record<ChristmasOrderStatus, string> = { review: "À vérifier", confirmed: "Confirmée", collected: "Retirée", cancelled: "Annulée" };
 const colors: Record<ChristmasOrderStatus, string> = { review: "bg-amber-100 text-amber-900", confirmed: "bg-green-100 text-green-800", collected: "bg-blue-100 text-blue-800", cancelled: "bg-gray-100 text-gray-700" };
@@ -36,7 +37,7 @@ export default function ChristmasOrders() {
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [date, setDate] = useState("");
-  const [view, setView] = useState<"departures" | "production" | "revenue">("departures");
+  const [view, setView] = useState<"departures" | "production" | "revenue" | "groceries">("departures");
   const currentView = view === "revenue" && !canAccessAccounting ? "departures" : view;
   const [onePagePerDay, setOnePagePerDay] = useState(true);
   const [draft, setDraft] = useState<ChristmasOrderInput | null>(null);
@@ -101,6 +102,7 @@ export default function ChristmasOrders() {
     <div className="no-print mb-4 flex flex-wrap items-center gap-2">
       <Button variant={currentView === "departures" ? "primary" : "default"} aria-pressed={currentView === "departures"} onClick={() => setView("departures")}>Départs par jour</Button>
       <Button variant={currentView === "production" ? "primary" : "default"} aria-pressed={currentView === "production"} onClick={() => setView("production")}>Totaux à préparer</Button>
+      <Button variant={currentView === "groceries" ? "primary" : "default"} aria-pressed={currentView === "groceries"} onClick={() => setView("groceries")}>Liste de courses</Button>
       {canAccessAccounting && <Button variant={currentView === "revenue" ? "primary" : "default"} aria-pressed={currentView === "revenue"} onClick={() => setView("revenue")}>Chiffre d’affaires</Button>}
       {currentView === "departures" && <label className="ml-auto flex items-center gap-2 text-sm"><input type="checkbox" checked={onePagePerDay} onChange={e => setOnePagePerDay(e.target.checked)} />Impression : un jour par page</label>}
     </div>
@@ -132,7 +134,7 @@ export default function ChristmasOrders() {
     </section>}
     {loading ? <p>Chargement…</p> : <>
       <p className="no-print mb-4 text-sm text-muted-foreground">{visible.length} commandes · {active.length} confirmées / retirées · {review.length} à vérifier</p>
-      {currentView === "revenue" ? <ChristmasRevenue orders={visible} /> : currentView === "departures" ? <>
+      {currentView === "groceries" ? <ChristmasGroceries orders={orders} date={date} onOrdersChanged={setOrders} /> : currentView === "revenue" ? <ChristmasRevenue orders={visible} /> : currentView === "departures" ? <>
         {visible.length === 0 && <p>Aucune commande.</p>}
         {displayedDays.map(d => {
           const group = visible.filter(o => o.pickupDate === d);

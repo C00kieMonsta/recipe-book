@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useParams, useNavigate, useSearchParams, useLocation, Link } from "react-router-dom";
-import { Calendar, Users, Building2, Phone, Circle, Clock, GripVertical, Plus, X, Check } from "lucide-react";
+import { Calendar, Users, Building2, Phone, Circle, Clock, GripVertical, Plus, X, Check, StickyNote } from "lucide-react";
 import type {
   AppEvent,
   AppSettings,
@@ -1039,13 +1039,20 @@ export default function EventDetail() {
                 Sans ingrédients
               </Tag>
             )}
-            {line.notes && noteLineId !== line.lineId && (
-              <span className="block text-sm text-muted-foreground md:inline"><span className="hidden md:inline"> · </span>{line.notes}</span>
-            )}
             {isMoved(line, event) && (
               <Tag colour="gray" className="mt-0.5 md:hidden" title={`Préparée le ${dayPhrase(prepDateOf(line, event))}`}>{shortDayLabel(prepDateOf(line, event))}</Tag>
             )}
           </div>
+          {(line.notes?.trim() || noteLineId === line.lineId) && (
+            <IconButton
+              icon={<StickyNote />}
+              aria-label={`Note de ${recipe?.name ?? "la recette"}`}
+              title={noteLineId === line.lineId ? "Fermer la note" : "Afficher la note"}
+              aria-expanded={noteLineId === line.lineId}
+              className={noteLineId === line.lineId ? "bg-selected text-primary" : "text-primary"}
+              onClick={() => setNoteLineId((current) => current === line.lineId ? null : line.lineId)}
+            />
+          )}
           <span className="shrink-0 whitespace-nowrap text-sm tabular-nums touch:text-base" data-portions>
             <EditableInlineNum value={line.portions} min={1} onSave={(v) => patchLine(line.lineId, { portions: Math.max(1, Math.round(v)) })} suffix=" port." />
           </span>
@@ -1113,7 +1120,26 @@ export default function EventDetail() {
         {noteLineId === line.lineId && (
           <LineNote
             value={line.notes ?? ""}
-            onSave={(v) => { setNoteLineId(null); if (v !== (line.notes ?? "")) patchLine(line.lineId, { notes: v }); }}
+            onSave={async (v) => {
+              if (v !== (line.notes ?? "")) await runTask(api.events.lines.patch(id, line.lineId, { notes: v }), v ? "Note enregistrée" : "Note supprimée");
+              setNoteLineId(null);
+            }}
+            onCopyToRecipe={recipe ? async (v) => {
+              try {
+                const latest = await api.recipes.get(recipe.recipeId);
+                const previous = latest.description?.trim() ?? "";
+                if (previous.split("\n\n").includes(v)) {
+                  toast({ title: "Cette note figure déjà dans la fiche recette" });
+                  return;
+                }
+                const updated = await api.recipes.update(recipe.recipeId, { description: [previous, v].filter(Boolean).join("\n\n") });
+                setRecipes((current) => current.map((item) => item.recipeId === updated.recipeId ? updated : item));
+                toast({ title: "Note ajoutée à la fiche recette" });
+              } catch (error) {
+                toast({ title: "Impossible d’ajouter la note à la fiche recette", variant: "destructive" });
+                throw error;
+              }
+            } : undefined}
             onCancel={() => setNoteLineId(null)}
           />
         )}
@@ -1999,21 +2025,34 @@ function InlineTime({ value, onSave, placeholder }: { value: string; onSave: (v:
   );
 }
 
-function LineNote({ value, onSave, onCancel }: { value: string; onSave: (v: string) => void; onCancel: () => void;
-}) {
+function LineNote({ value, onSave, onCancel, onCopyToRecipe }: { value: string; onSave: (v: string) => Promise<void>; onCancel: () => void; onCopyToRecipe?: (v: string) => Promise<void> }) {
   const [text, setText] = useState(value);
+  const [busy, setBusy] = useState(false);
+  const perform = async (action: () => Promise<void>) => {
+    setBusy(true);
+    try { await action(); } catch { /* The caller displays the error; keep the draft. */ } finally { setBusy(false); }
+  };
   return (
-    <div className="px-1 pb-2 pl-8">
+    <div className="ml-8 mb-2 rounded-lg border border-border bg-surface p-2" onKeyDown={(e) => { if (e.key === "Escape" && !busy) onCancel(); }}>
+      <label className="mb-1 block text-caption text-muted-foreground">Note pour cet événement</label>
       <textarea
+        aria-label="Note pour cet événement"
         autoFocus
-        rows={2}
+        rows={3}
+        maxLength={500}
         value={text}
+        disabled={busy}
         onChange={(e) => setText(e.target.value)}
-        onBlur={() => onSave(text.trim())}
-        onKeyDown={(e) => { if (e.key === "Escape") onCancel(); }}
         placeholder="Note pour cette ligne…"
         className="input-field"
       />
+      <div className="mt-2 flex flex-wrap items-center gap-1">
+        {value.trim() && <Button variant="subtle" size="sm" disabled={busy} onClick={() => void perform(() => onSave(""))}>Supprimer</Button>}
+        {onCopyToRecipe && <Button variant="subtle" size="sm" disabled={busy || !text.trim()} onClick={() => void perform(() => onCopyToRecipe(text.trim()))}>Ajouter à la fiche recette</Button>}
+        <div className="flex-1" />
+        <Button variant="subtle" size="sm" disabled={busy} onClick={onCancel}>Annuler</Button>
+        <Button variant="primary" size="sm" disabled={busy} onClick={() => void perform(() => onSave(text.trim()))}>Enregistrer</Button>
+      </div>
     </div>
   );
 }

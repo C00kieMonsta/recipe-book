@@ -1371,3 +1371,12 @@ describe("recipe reheating instructions", () => {
     expect(updateRecipeRequestSchema.safeParse({ reheatingInstructions: "x".repeat(5001) }).success).toBe(false);
   });
 });
+
+
+describe("Christmas recipe composition setting", () => {
+  it("accepts fractional portions and rejects unknown products and nonpositive portions", () => {
+    expect(updateSettingsRequestSchema.parse({ christmasRecipeMapping: { signature: [{ recipeId: "r", portionsPerUnit: 0.5 }] } })).toEqual({ christmasRecipeMapping: { signature: [{ recipeId: "r", portionsPerUnit: 0.5 }] } });
+    expect(updateSettingsRequestSchema.safeParse({ christmasRecipeMapping: { unknown: [] } }).success).toBe(false);
+    expect(updateSettingsRequestSchema.safeParse({ christmasRecipeMapping: { signature: [{ recipeId: "r", portionsPerUnit: 0 }] } }).success).toBe(false);
+  });
+});
