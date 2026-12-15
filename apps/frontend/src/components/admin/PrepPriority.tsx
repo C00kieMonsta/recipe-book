@@ -1,7 +1,11 @@
 import type { PrepPriority } from "@packages/types";
 
 const LABEL: Record<PrepPriority, string> = { 1: "Urgent", 2: "Manque des ingrédients", 3: "Non urgent" };
-const STYLE: Record<PrepPriority, string> = { 1: "bg-red-100 text-red-800 ring-red-300", 2: "bg-amber-100 text-amber-900 ring-amber-300", 3: "bg-emerald-100 text-emerald-800 ring-emerald-300" };
+const STYLE: Record<PrepPriority, string> = {
+  1: "bg-emerald-100 text-emerald-800 ring-emerald-300",
+  2: "bg-orange-100 text-orange-900 ring-orange-300",
+  3: "bg-red-100 text-red-800 ring-red-300",
+};
 
 export default function PrepPriorityButton({ value, onChange }: { value?: PrepPriority; onChange: (value: PrepPriority) => void }) {
   const priority = value ?? 3;
