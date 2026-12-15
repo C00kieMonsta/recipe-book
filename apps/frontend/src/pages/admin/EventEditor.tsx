@@ -336,7 +336,7 @@ export default function EventEditor() {
   const marginPct = food.marginPct;
 
   const recipeOptions = useMemo(
-    () => [...allRecipes].sort((a, b) => a.name.localeCompare(b.name, "fr")).map((r) => ({ value: r.recipeId, label: r.name, detail: recipeCategoryOf(r) })),
+    () => [...allRecipes].filter((r) => !r.mergedIntoRecipeId).sort((a, b) => a.name.localeCompare(b.name, "fr")).map((r) => ({ value: r.recipeId, label: r.name, detail: recipeCategoryOf(r) })),
     [allRecipes],
   );
   const recipeById = useMemo(() => new Map(allRecipes.map((r) => [r.recipeId, r])), [allRecipes]);

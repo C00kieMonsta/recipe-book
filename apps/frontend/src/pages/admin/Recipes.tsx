@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { Search, Plus, Upload, Check, Download, AlertTriangle, FileSpreadsheet, Copy, ArrowUpDown, X, LayoutGrid, List } from "lucide-react";
 import type { Recipe, Ingredient } from "@packages/types";
-import { DEFAULT_COURSES, categoryOptions, fmtEur, recipeCategoryOf } from "@packages/types";
+import { DEFAULT_COURSES, categoryOptions, fmtEur, recipeCategoriesOf, recipeCategoryOf } from "@packages/types";
 import { api } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
 import { useAssistantApplied } from "@/hooks/use-assistant-applied";
@@ -100,7 +100,7 @@ export default function Recipes() {
 
   const load = () =>
     Promise.all([api.recipes.list(), api.ingredients.list(), api.settings.get().catch(() => null)])
-      .then(([r, i, s]) => { setRecipes(r.sort((a, b) => a.name.localeCompare(b.name))); setIngredients(i); setCourses(s?.courses?.length ? s.courses : DEFAULT_COURSES); })
+      .then(([r, i, s]) => { setRecipes(r.filter((recipe) => !recipe.mergedIntoRecipeId).sort((a, b) => a.name.localeCompare(b.name))); setIngredients(i); setCourses(s?.courses?.length ? s.courses : DEFAULT_COURSES); })
       .catch(() => toast({ title: "Erreur de chargement", variant: "destructive" }))
       .finally(() => setLoading(false));
 
@@ -118,7 +118,7 @@ export default function Recipes() {
   const shown = useMemo(() => {
     let arr = recipes;
     if (search) arr = arr.filter((r) => r.name.toLowerCase().includes(search.toLowerCase()));
-    if (filterType !== "all") arr = arr.filter((r) => recipeCategoryOf(r) === filterType);
+    if (filterType !== "all") arr = arr.filter((r) => recipeCategoriesOf(r).includes(filterType));
     return [...arr].sort((a, b) => {
       if (sortKey === "category") return recipeCategoryOf(a).localeCompare(recipeCategoryOf(b), "fr") || a.name.localeCompare(b.name, "fr");
       if (sortKey === "portions") return b.portions - a.portions;
@@ -133,7 +133,7 @@ export default function Recipes() {
       const cost = calcRecipeCost(r, ingredients);
       return {
         Nom: r.name,
-        Catégorie: recipeCategoryOf(r),
+        Catégorie: recipeCategoriesOf(r).join(", "),
         Portions: r.portions,
         "Poids (g)": r.portionWeight,
         "Coût total": +cost.toFixed(2),
@@ -265,7 +265,7 @@ export default function Recipes() {
               empty={empty}
               columns={[
                 { key: "name", label: "Nom", render: nameCell },
-                { key: "category", label: "Catégorie", render: (r) => recipeCategoryOf(r) },
+                { key: "category", label: "Catégorie", render: (r) => recipeCategoriesOf(r).join(", ") },
                 { key: "portions", label: "Portions", render: (r) => `${r.portions} portions` },
               ]}
             />
@@ -291,7 +291,7 @@ export default function Recipes() {
                         <span className="truncate">{r.name}</span>
                       </div>
                       <div className="mt-1 flex items-center gap-1.5 text-caption text-muted-foreground">
-                        <Tag colour="gray">{recipeCategoryOf(r)}</Tag>
+                        <Tag colour="gray">{recipeCategoriesOf(r).join(", ")}</Tag>
                         <span className="truncate">{r.portions} p · {fmtEur(calcRecipeCost(r, ingredients) / (r.portions || 1))}</span>
                       </div>
                     </div>
@@ -310,7 +310,7 @@ export default function Recipes() {
             empty={empty}
             columns={[
               { key: "name", label: "Nom", render: nameCell },
-              { key: "category", label: "Catégorie", width: "130px", render: (r) => <Tag colour="gray">{recipeCategoryOf(r)}</Tag> },
+              { key: "category", label: "Catégorie", width: "130px", render: (r) => <Tag colour="gray">{recipeCategoriesOf(r).join(", ")}</Tag> },
               { key: "portions", label: "Portions", width: "100px", align: "right", render: (r) => `${r.portions}` },
               { key: "cost", label: "Coût / port.", width: "120px", align: "right", render: (r) => fmtEur(calcRecipeCost(r, ingredients) / (r.portions || 1)) },
               { key: "weight", label: "Poids", width: "90px", align: "right", render: (r) => `${r.portionWeight} g` },

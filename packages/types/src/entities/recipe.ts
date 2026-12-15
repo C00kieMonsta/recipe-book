@@ -38,8 +38,11 @@ export interface Recipe {
   recipeId: string;
   name: string;
   nameLower: string;
-  // The one category; filled by RecipesService on every read, stored from the first write after spec 07.
+  // The primary category also supplies the default course for event lines.
   category?: string;
+  categories?: string[];
+  /** Retained for historical event lines after replacement in the recipe catalogue. */
+  mergedIntoRecipeId?: string;
   // Legacy « Format », mirrored to category on write so old CSV exports and scripts keep a value.
   type: string;
   portions: number;

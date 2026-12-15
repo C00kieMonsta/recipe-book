@@ -254,7 +254,7 @@ export interface CreateGroceryListRequest {
   range?: { from: string; to: string };
 }
 
-const allRecipes = cached("recipes", () => request<Recipe[]>("/admin/recipes"));
+const allRecipes = cached("recipes", () => request<Recipe[]>("/admin/recipes?includeMerged=true"));
 
 function importQuery(options?: Partial<ImportIngredientsOptions>): string {
   const params = new URLSearchParams();

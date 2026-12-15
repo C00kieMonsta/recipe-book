@@ -1,4 +1,4 @@
-import { CHRISTMAS_PRODUCTS, christmasQuantities, type ChristmasOrder, type ChristmasProductId, type ChristmasRecipeMapping, type Ingredient, type Recipe } from "@packages/types";
+import { CHRISTMAS_PRODUCTS, christmasQuantities, recipeCategoriesOf, type ChristmasOrder, type ChristmasProductId, type ChristmasRecipeMapping, type Ingredient, type Recipe } from "@packages/types";
 import { buildGroceryItemsFromRecipeLines } from "./grocery";
 
 // Suggested composition for the 2026 catalogue. A user must check and save it before use.
@@ -44,7 +44,7 @@ export function proposeChristmasMapping(recipes: Recipe[]): ChristmasRecipeMappi
     if (!components) continue;
     // Never silently keep an incomplete suggested tray/buffet, or guess when a name matches twice.
     const matched = components.map(([name, portionsPerUnit]) => {
-      const matches = recipes.filter(recipe => recipe.name === name && (recipe.category ?? recipe.type) === "Noël 2026");
+      const matches = recipes.filter(recipe => recipe.name === name && recipeCategoriesOf(recipe).includes("Noël 2026"));
       return matches.length === 1 ? { recipeId: matches[0].recipeId, portionsPerUnit } : null;
     });
     if (matched.every(component => component !== null)) result[product.id] = matched;

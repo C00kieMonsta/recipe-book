@@ -60,7 +60,7 @@ export default function OfferMenu({
 
   const recipeById = useMemo(() => new Map(recipes.map((r) => [r.recipeId, r])), [recipes]);
   const recipeOptions = useMemo(
-    () => [...recipes].sort((a, b) => a.name.localeCompare(b.name, "fr")).map((r) => ({ value: r.recipeId, label: r.name, detail: recipeCategoryOf(r) })),
+    () => [...recipes].filter((r) => !r.mergedIntoRecipeId).sort((a, b) => a.name.localeCompare(b.name, "fr")).map((r) => ({ value: r.recipeId, label: r.name, detail: recipeCategoryOf(r) })),
     [recipes],
   );
 

@@ -989,7 +989,7 @@ export default function EventDetail() {
 
   const canDrag = !isTouch;
   const prefill = billingForm ? prefillFromEvent(event, client, entries, settings ?? { prestationTypes: undefined }, billingForm) : null;
-  const recipeOptions = [...recipes]
+  const recipeOptions = recipes.filter((r) => !r.mergedIntoRecipeId)
     .sort((a, b) => a.name.localeCompare(b.name, "fr"))
     .map((r) => ({ value: r.recipeId, label: r.name, detail: recipeCategoryOf(r) }));
   const clientOptions = [...clients]

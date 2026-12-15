@@ -80,17 +80,22 @@ export function revenueTvac(e: PricedEvent & Pick<AppEvent, "vatRate">): number 
 
 // category, else defaultCourse unless it is "Autre", else the legacy type mapped, else the type itself, else "Autre";
 // Zakouskis and Mignardises read Apéritif and Dessert whichever source carries them.
-export function recipeCategoryOf(r: Partial<Pick<Recipe, "category" | "defaultCourse" | "type">>): string {
+export function recipeCategoryOf(r: Partial<Pick<Recipe, "categories" | "category" | "defaultCourse" | "type">>): string {
+  if (r.categories?.length) return aliasCategory(r.categories[0]);
   if (r.category) return aliasCategory(r.category);
   if (r.defaultCourse && r.defaultCourse !== FALLBACK_COURSE) return aliasCategory(r.defaultCourse);
   if (r.type) return aliasCategory(LEGACY_TYPE_TO_CATEGORY[r.type] ?? r.type);
   return FALLBACK_COURSE;
 }
 
+export function recipeCategoriesOf(r: Parameters<typeof recipeCategoryOf>[0]): string[] {
+  return r.categories?.length ? [...new Set(r.categories.map(aliasCategory))] : [recipeCategoryOf(r)];
+}
+
 // Course of a line: its own value through the alias, then the recipe category, then "Autre".
 export function courseOf(
   line: Pick<EventRecipeLine, "course">,
-  recipe?: Partial<Pick<Recipe, "category" | "defaultCourse" | "type">>,
+  recipe?: Parameters<typeof recipeCategoryOf>[0],
 ): string {
   if (line.course !== undefined) return aliasCategory(line.course);
   return recipe ? recipeCategoryOf(recipe) : FALLBACK_COURSE;
@@ -111,11 +116,12 @@ export function upgradeCourses(stored: string[] | undefined): string[] {
 }
 
 // Categories to offer in a select or as tabs: the settings list, then every value used by the recipes that is not in it, alphabetical.
-export function categoryOptions(courses: string[], recipes: Pick<Recipe, "category" | "defaultCourse" | "type">[]): string[] {
+export function categoryOptions(courses: string[], recipes: Parameters<typeof recipeCategoryOf>[0][]): string[] {
   const extra = new Set<string>();
   for (const r of recipes) {
-    const c = recipeCategoryOf(r);
-    if (!courses.includes(c)) extra.add(c);
+    for (const c of recipeCategoriesOf(r)) {
+      if (!courses.includes(c)) extra.add(c);
+    }
   }
   return [...courses, ...[...extra].sort((a, b) => a.localeCompare(b, "fr"))];
 }

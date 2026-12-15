@@ -2,7 +2,9 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import type { Recipe } from "@packages/types";
 import { api } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
-import { Button, Dialog, FieldLabel, NumericInput, SelectPill } from "@/components/ui";
+import { Button, Dialog, FieldLabel, NumericInput } from "@/components/ui";
+
+import RecipeCategoryPicker from "./RecipeCategoryPicker";
 
 export interface NewRecipeInitial { name: string; category?: string }
 
@@ -11,7 +13,7 @@ export interface NewRecipeDialogProps {
   onClose: () => void;
   initial: NewRecipeInitial;
   categories: string[];
-  existing: Pick<Recipe, "recipeId" | "name">[];
+  existing: Pick<Recipe, "recipeId" | "name" | "mergedIntoRecipeId">[];
   defaultPortions: number;
   onCreated: (recipe: Recipe) => void | Promise<void>;
   // Shown as « L'ajouter » when the name matches an existing recipe.
@@ -23,7 +25,7 @@ const FALLBACK_CATEGORY = "Plat";
 export default function NewRecipeDialog({ open, onClose, initial, categories, existing, defaultPortions, onCreated, onUseExisting }: NewRecipeDialogProps) {
   const { toast } = useToast();
   const [name, setName] = useState("");
-  const [category, setCategory] = useState(FALLBACK_CATEGORY);
+  const [selectedCategories, setSelectedCategories] = useState([FALLBACK_CATEGORY]);
   const [portions, setPortions] = useState(defaultPortions);
   const [busy, setBusy] = useState(false);
 
@@ -34,14 +36,13 @@ export default function NewRecipeDialog({ open, onClose, initial, categories, ex
     if (!open) return;
     const init = initialRef.current;
     setName(init.initial.name ?? "");
-    setCategory(init.initial.category || FALLBACK_CATEGORY);
+    setSelectedCategories([init.initial.category || FALLBACK_CATEGORY]);
     setPortions(init.defaultPortions);
     setBusy(false);
   }, [open]);
 
   const trimmed = name.trim();
-  const duplicate = trimmed ? existing.find((r) => r.name.trim().toLowerCase() === trimmed.toLowerCase()) : undefined;
-  const categoryOptions = (categories.includes(category) ? categories : [...categories, category]).map((c) => ({ value: c, label: c }));
+  const duplicate = trimmed ? existing.find((r) => !r.mergedIntoRecipeId && r.name.trim().toLowerCase() === trimmed.toLowerCase()) : undefined;
 
   const submit = async (e?: FormEvent, portionsOverride?: number) => {
     e?.preventDefault();
@@ -51,8 +52,8 @@ export default function NewRecipeDialog({ open, onClose, initial, categories, ex
     try {
       const recipe = await api.recipes.create({
         name: trimmed,
-        category,
-        type: category,
+        categories: selectedCategories,
+        type: selectedCategories[0],
         portions: base,
         portionWeight: 150,
         techniques: [],
@@ -102,8 +103,8 @@ export default function NewRecipeDialog({ open, onClose, initial, categories, ex
           <input id="new-recipe-name" className="input-field" autoFocus value={name} onChange={(e) => setName(e.target.value)} />
         </div>
         <div>
-          <FieldLabel>Catégorie</FieldLabel>
-          <SelectPill value={category} options={categoryOptions} onChange={setCategory} colour="gray" aria-label="Catégorie" />
+          <FieldLabel>Catégories</FieldLabel>
+          <RecipeCategoryPicker value={selectedCategories} options={categories} onChange={setSelectedCategories} />
         </div>
         <div onKeyDown={onPortionsKeyDown}>
           <FieldLabel htmlFor="new-recipe-portions">Portions de base</FieldLabel>

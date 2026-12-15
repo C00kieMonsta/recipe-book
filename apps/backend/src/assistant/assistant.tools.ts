@@ -39,6 +39,7 @@ import {
   proposedActionSchema,
   quoteGroups,
   rangeLabel,
+  recipeCategoriesOf,
   recipeCategoryOf,
   revenueTvac,
   round2,
@@ -644,7 +645,7 @@ export class AssistantTools {
         const category = text(input, "category");
         const [recipes, ingredients] = await Promise.all([this.recipes.getAll(), this.ingredients.getAll()]);
         const byId = new Map(ingredients.map((i) => [i.ingredientId, i]));
-        const pool = category ? recipes.filter((r) => fold(recipeCategoryOf(r)) === fold(category)) : recipes;
+        const pool = recipes.filter((r) => !r.mergedIntoRecipeId && (!category || recipeCategoriesOf(r).some((c) => fold(c) === fold(category))));
         const found = rank(pool, (r) => r.name, query, limitOf(input));
         const rows = found.map((r) => ({
           recipeId: r.recipeId,

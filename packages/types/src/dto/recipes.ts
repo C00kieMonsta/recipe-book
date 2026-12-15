@@ -75,6 +75,7 @@ const preparationsSchema = z
 export const createRecipeRequestSchema = z.object({
   name: z.string().min(1).trim(),
   category: z.string().trim().min(1).max(40).optional(),
+  categories: z.array(z.string().trim().min(1).max(40)).min(1).optional(),
   // Keeps its default so old importers pass; the service mirrors category into it.
   type: z.string().default("Buffet"),
   portions: z.number().int().positive().default(1),
@@ -96,6 +97,7 @@ export type CreateRecipeRequest = z.infer<typeof createRecipeRequestSchema>;
 
 // Zod 4 applies defaults inside optional fields. PATCH must keep omitted fields absent.
 export const updateRecipeRequestSchema = createRecipeRequestSchema.partial().extend({
+  mergedIntoRecipeId: z.string().trim().min(1).optional(),
   type: createRecipeRequestSchema.shape.type.removeDefault().optional(),
   portions: createRecipeRequestSchema.shape.portions.removeDefault().optional(),
   portionWeight: createRecipeRequestSchema.shape.portionWeight.removeDefault().optional(),
@@ -117,6 +119,7 @@ export const importRecipeIngredientSchema = z
 export type ImportRecipeIngredient = z.infer<typeof importRecipeIngredientSchema>;
 
 export const listRecipesQuerySchema = z.object({
+  includeMerged: z.enum(["true", "false"]).optional(),
   q: z.string().optional(),
   type: z.string().optional(),
   category: z.string().optional(),

@@ -1,7 +1,7 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { randomUUID } from "crypto";
 import type { ImportRecipeIngredient, Recipe, RecipeIngredient } from "@packages/types";
-import { aliasCategory, recipeCategoryOf } from "@packages/types";
+import { aliasCategory, recipeCategoriesOf, recipeCategoryOf } from "@packages/types";
 import { DdbService } from "../shared/ddb.service";
 import { S3Service } from "../shared/s3.service";
 import { IngredientLookup, IngredientsService } from "../ingredients/ingredients.service";
@@ -26,7 +26,8 @@ export class RecipesService {
 
   // Served shape: the stored fields plus the category derived from the legacy ones when not stored yet.
   private serve(stored: Recipe): Promise<Recipe> {
-    return this.signPhotos({ ...stored, category: recipeCategoryOf(stored) });
+    const categories = recipeCategoriesOf(stored);
+    return this.signPhotos({ ...stored, category: categories[0], categories });
   }
 
   async getAll(): Promise<Recipe[]> {
@@ -60,11 +61,13 @@ export class RecipesService {
   async create(data: Omit<Recipe, "recipeId" | "nameLower" | "createdAt" | "updatedAt">): Promise<Recipe> {
     const now = new Date().toISOString();
     const { defaultCourse, ...rest } = data;
-    const category = data.category ? aliasCategory(data.category) : recipeCategoryOf({ type: data.type, defaultCourse });
+    const categories = recipeCategoriesOf({ ...data, defaultCourse });
+    const [category] = categories;
     const recipe: Recipe = {
       recipeId: randomUUID(),
       ...rest,
       category,
+      categories,
       type: category,
       nameLower: data.name.toLowerCase(),
       createdAt: now,
@@ -75,20 +78,28 @@ export class RecipesService {
   }
 
   async update(recipeId: string, fields: Partial<Recipe>): Promise<Recipe> {
-    await this.getOrFail(recipeId);
+    const existing = await this.getOrFail(recipeId);
+    if (fields.mergedIntoRecipeId) {
+      if (fields.mergedIntoRecipeId === recipeId) throw new BadRequestException("Une recette ne peut pas se remplacer elle-même.");
+      const target = await this.getOrFail(fields.mergedIntoRecipeId);
+      if (target.mergedIntoRecipeId) throw new BadRequestException("Choisissez une recette active.");
+    }
     const { defaultCourse: _dropped, ...rest } = fields;
     const updates: Record<string, unknown> = {
       ...rest,
       updatedAt: new Date().toISOString(),
     };
     if (fields.name) updates.nameLower = fields.name.toLowerCase();
-    // A category drives both keys; a bare type from an old client is mapped into both. Legacy names are aliased first.
+    // A legacy update changes the primary category while retaining any secondary categories.
     const category = fields.category
       ? aliasCategory(fields.category)
       : fields.type ? recipeCategoryOf({ type: fields.type }) : undefined;
-    if (category) {
-      updates.category = category;
-      updates.type = category;
+    const selected = fields.categories ?? (category ? [category, ...recipeCategoriesOf(existing).slice(1)] : undefined);
+    if (selected) {
+      const categories = recipeCategoriesOf({ categories: selected });
+      updates.categories = categories;
+      updates.category = categories[0];
+      updates.type = categories[0];
     }
     await this.ddb.update(this.table, { recipeId }, updates);
     return this.getOrFail(recipeId);

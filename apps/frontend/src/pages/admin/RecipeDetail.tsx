@@ -4,7 +4,7 @@ import { Pencil, Trash2, Save, FileDown, ChefHat, Plus, X, Check, Copy, Users, S
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import type { Recipe, Ingredient, RecipePricing, RecipeIngredient } from "@packages/types";
-import { UNITS_QTY, PRICE_TO_QTY_UNIT, DEFAULT_SUPPLIERS, DEFAULT_COURSES, VAT_RATES, fmtEur, recipeCategoryOf, stripStepMarkup } from "@packages/types";
+import { UNITS_QTY, PRICE_TO_QTY_UNIT, DEFAULT_SUPPLIERS, DEFAULT_COURSES, VAT_RATES, fmtEur, categoryOptions, recipeCategoriesOf, recipeCategoryOf, stripStepMarkup } from "@packages/types";
 import { api, API_BASE } from "@/lib/api";
 import { loadImageForPdf } from "@/lib/pdf-images";
 import { publishAssistantSelection } from "@/lib/assistant-context";
@@ -13,6 +13,7 @@ import { useAssistantApplied } from "@/hooks/use-assistant-applied";
 import { useLocalStorage } from "@/hooks/use-local-storage";
 import { calcRecipeCost, calcIngredientLineCost, fmt, supplierColor } from "@/lib/recipe-helpers";
 import { useBackLink, useTopTitle } from "@/components/admin/AdminLayout";
+import RecipeCategoryPicker from "@/components/admin/RecipeCategoryPicker";
 import StepToolbar, { useStepShortcuts } from "@/components/admin/StepToolbar";
 import { StepText } from "@/components/ui/RecipeReader";
 import {
@@ -192,12 +193,12 @@ export default function RecipeDetail() {
 
   useEffect(() => {
     if (!id) return;
-    Promise.all([api.recipes.get(id), api.ingredients.list(), api.settings.get().catch(() => null)])
-      .then(([r, i, s]) => {
+    Promise.all([api.recipes.get(id), api.ingredients.list(), api.settings.get().catch(() => null), api.recipes.list().catch(() => [])])
+      .then(([r, i, s, allRecipes]) => {
         setRecipe(r);
         setIngredients(i);
         setPortions(r.portions);
-        if (s?.courses?.length) setCategories(s.courses);
+        setCategories(categoryOptions(s?.courses?.length ? s.courses : DEFAULT_COURSES, allRecipes));
         if (s?.suppliers?.length) setSupplierNames(s.suppliers.map((x) => x.name));
       })
       .catch(() => toast({ title: "Recette introuvable", variant: "destructive" }))
@@ -326,7 +327,7 @@ export default function RecipeDetail() {
       const category = recipeCategoryOf(recipe);
       const created = await api.recipes.create({
         name: `${recipe.name} (copie)`,
-        category,
+        categories: recipeCategoriesOf(recipe),
         type: category,
         portions: recipe.portions,
         portionWeight: recipe.portionWeight,
@@ -407,10 +408,16 @@ export default function RecipeDetail() {
     { label: "Supprimer", icon: <Trash2 />, onClick: () => setDeleteConfirm(true), variant: "danger" as const },
   ];
 
-  const category = recipeCategoryOf(recipe);
   const properties = (
     <PropertyList>
-      <Property icon="🏷" label="Catégorie" kind="select" value={category} options={categories.includes(category) ? categories : [category, ...categories]} colour="gray" onSave={(v) => saveRecipeField({ category: v })} />
+      {recipe.mergedIntoRecipeId && (
+        <Property label="Fiche historique" kind="custom">
+          <Link className="text-primary underline" to={`/recipes/${recipe.mergedIntoRecipeId}`}>Consulter la recette réunie</Link>
+        </Property>
+      )}
+      <Property icon="🏷" label="Catégories" kind="custom">
+        <RecipeCategoryPicker options={categories} value={recipeCategoriesOf(recipe)} onChange={(value) => save({ categories: value })} />
+      </Property>
       <Property icon={Users} label="Portions" kind="number" value={recipe.portions} min={1} decimals={0} onSave={(v) => saveRecipeField({ portions: Math.max(1, Math.round(v)) })} />
       <Property icon={Scale} label="Poids/pers" kind="number" value={recipe.portionWeight} min={0} decimals={0} suffix="g" onSave={(v) => saveRecipeField({ portionWeight: Math.max(0, Math.round(v)) })} />
       <Property icon={Calculator} label="Coût" kind="computed" value={`${fmtEur(costPerPortion)} / portion`} sub={`${fmtEur(totalCost)} pour ${recipe.portions}`} />

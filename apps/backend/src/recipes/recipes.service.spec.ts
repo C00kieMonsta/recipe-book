@@ -138,6 +138,22 @@ describe("RecipesService read", () => {
   });
 });
 
+describe("Recipe catalogue", () => {
+  it("finds a recipe in each selected category and keeps a merged record available by ID", async () => {
+    const { service, controller } = build();
+    const merged = await service.create(createBody({ name: "Tartelette", categories: ["Noël 2026", "Apéritif"] }));
+    const previous = await service.create(createBody({ name: "Tartelette ancienne", category: "Apéritif" }));
+    await service.update(previous.recipeId, { mergedIntoRecipeId: merged.recipeId });
+
+    expect(merged).toMatchObject({ category: "Noël 2026", type: "Noël 2026" });
+    for (const category of ["Noël 2026", "Apéritif"]) {
+      expect((await controller.list({ category })).map((r) => r.recipeId)).toEqual([merged.recipeId]);
+    }
+    expect(await service.get(previous.recipeId)).toMatchObject({ mergedIntoRecipeId: merged.recipeId });
+    expect(await controller.list({ includeMerged: "true" })).toHaveLength(2);
+  });
+});
+
 describe("RecipesService.create", () => {
   it("writes category and type equal and drops defaultCourse", async () => {
     const { ddb, service } = build();

@@ -675,7 +675,7 @@ export default function Devis() {
   ].filter((p): p is string => p !== null);
   const costSub: ReactNode = costProblems.length > 0 ? <span className="text-danger">{costProblems.join(" · ")}</span> : undefined;
   const recipeOptions = linkingRowId
-    ? [...recipes].sort((a, b) => a.name.localeCompare(b.name, "fr")).map((r) => ({ value: r.recipeId, label: r.name, detail: r.category }))
+    ? recipes.filter((r) => !r.mergedIntoRecipeId).sort((a, b) => a.name.localeCompare(b.name, "fr")).map((r) => ({ value: r.recipeId, label: r.name, detail: r.category }))
     : [];
 
   return (

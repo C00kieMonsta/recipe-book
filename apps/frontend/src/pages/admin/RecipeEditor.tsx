@@ -2,10 +2,11 @@ import { useState, useEffect, useRef, type KeyboardEvent } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { Save, Plus, X, ImagePlus } from "lucide-react";
 import type { RecipeIngredient, RecipePricing, RecipePhoto, RecipePreparation, Ingredient } from "@packages/types";
-import { UNITS_QTY, DEFAULT_COURSES, PRICE_TO_QTY_UNIT, DEFAULT_SUPPLIERS, recipeCategoryOf } from "@packages/types";
+import { UNITS_QTY, DEFAULT_COURSES, PRICE_TO_QTY_UNIT, DEFAULT_SUPPLIERS, categoryOptions, recipeCategoriesOf } from "@packages/types";
 import { api } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
 import { useBackLink, useTopTitle } from "@/components/admin/AdminLayout";
+import RecipeCategoryPicker from "@/components/admin/RecipeCategoryPicker";
 import StepToolbar, { useStepShortcuts } from "@/components/admin/StepToolbar";
 import { NumericInput, SearchSelect, IngredientFormModal, FieldLabel, Section, PageHeader, Button, IconButton } from "@/components/ui";
 import { fmt, fmtUnitPrice } from "@/lib/recipe-helpers";
@@ -18,7 +19,7 @@ const DEFAULT_PRICING: RecipePricing = {
 
 interface FormState {
   name: string;
-  category: string;
+  categories: string[];
   portions: number;
   portionWeight: number;
   description: string;
@@ -48,7 +49,7 @@ export default function RecipeEditor() {
   const [supplierNames, setSupplierNames] = useState(() => DEFAULT_SUPPLIERS.map((s) => s.name));
 
   const [form, setForm] = useState<FormState>({
-    name: "", category: DEFAULT_COURSES[0], portions: 1, portionWeight: 150, description: "", reheatingInstructions: "",
+    name: "", categories: [DEFAULT_COURSES[0]], portions: 1, portionWeight: 150, description: "", reheatingInstructions: "",
     techniques: [""], preparations: [], ingredients: [], photos: [], pricing: DEFAULT_PRICING,
   });
   const ingredientsBody = useRef<HTMLTableSectionElement>(null);
@@ -64,20 +65,21 @@ export default function RecipeEditor() {
   useEffect(() => {
     const loadData = async () => {
       try {
-        const [ings, settings] = await Promise.all([
+        const [ings, settings, allRecipes] = await Promise.all([
           api.ingredients.list(),
           api.settings.get().catch(() => null),
+          api.recipes.list().catch(() => []),
         ]);
         setAllIngredients(ings);
         const courses = settings?.courses?.length ? settings.courses : DEFAULT_COURSES;
-        setCategories(courses);
+        setCategories(categoryOptions(courses, allRecipes));
         if (settings?.suppliers?.length) setSupplierNames(settings.suppliers.map((x) => x.name));
         if (isNew) {
-          setForm((p) => ({ ...p, category: courses[0] }));
+          setForm((p) => ({ ...p, categories: [courses[0]] }));
         } else if (id) {
           const recipe = await api.recipes.get(id);
           setForm({
-            name: recipe.name, category: recipeCategoryOf(recipe), portions: recipe.portions,
+            name: recipe.name, categories: recipeCategoriesOf(recipe), portions: recipe.portions,
             portionWeight: recipe.portionWeight, description: recipe.description || "", reheatingInstructions: recipe.reheatingInstructions || "",
             techniques: recipe.techniques.length ? recipe.techniques : [""],
             preparations: recipe.preparations ?? [],
@@ -178,7 +180,7 @@ export default function RecipeEditor() {
     setSaving(true);
     try {
       const data = {
-        name: form.name, category: form.category, type: form.category, portions: form.portions,
+        name: form.name, categories: form.categories, type: form.categories[0], portions: form.portions,
         portionWeight: form.portionWeight, description: form.description, reheatingInstructions: form.reheatingInstructions,
         techniques: form.techniques.filter(Boolean),
         preparations: form.preparations.filter((p) => p.name.trim()).map((p) => ({ ...p, name: p.name.trim() })),
@@ -241,12 +243,8 @@ export default function RecipeEditor() {
         <textarea id="recipe-reheating" className="input-field" rows={3} maxLength={5000} value={form.reheatingInstructions} onChange={(e) => update("reheatingInstructions", e.target.value)} placeholder="Température, durée, mode de réchauffage…" />
         <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div>
-            <FieldLabel htmlFor="recipe-category">Catégorie</FieldLabel>
-            <select id="recipe-category" className="input-field" value={form.category} onChange={(e) => update("category", e.target.value)}>
-              {(form.category && !categories.includes(form.category) ? [form.category, ...categories] : categories).map((c) => (
-                <option key={c}>{c}</option>
-              ))}
-            </select>
+            <FieldLabel>Catégories</FieldLabel>
+            <RecipeCategoryPicker options={categories} value={form.categories} onChange={(value) => update("categories", value)} />
           </div>
           <div>
             <FieldLabel htmlFor="recipe-portions">Portions</FieldLabel>

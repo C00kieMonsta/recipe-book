@@ -81,10 +81,11 @@ export class RecipesController {
   async list(@Query() query: unknown) {
     const parsed = listRecipesQuerySchema.safeParse(query ?? {});
     if (!parsed.success) throw new BadRequestException(parsed.error.issues);
-    const recipes = await this.recipes.getAll();
-    // The served category is filtered; type stays as an alias for older clients.
+    const allRecipes = await this.recipes.getAll();
+    const recipes = parsed.data.includeMerged === "true" ? allRecipes : allRecipes.filter((r) => !r.mergedIntoRecipeId);
+    // The type query remains an alias for category.
     const category = parsed.data.category ?? parsed.data.type;
-    return category ? recipes.filter((r) => r.category === category) : recipes;
+    return category ? recipes.filter((r) => r.categories?.includes(category)) : recipes;
   }
 
   @Get("photo")
