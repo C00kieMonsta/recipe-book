@@ -36,7 +36,7 @@ import {
   pricePerGuestOf,
   incompleteCount,
   isIncompleteRecipe,
-  recipeCategoryOf,
+  recipeCategoriesOf,
   billingFromClient,
   offerFromEvent,
   fmtTime,
@@ -991,7 +991,7 @@ export default function EventDetail() {
   const prefill = billingForm ? prefillFromEvent(event, client, entries, settings ?? { prestationTypes: undefined }, billingForm) : null;
   const recipeOptions = recipes.filter((r) => !r.mergedIntoRecipeId)
     .sort((a, b) => a.name.localeCompare(b.name, "fr"))
-    .map((r) => ({ value: r.recipeId, label: r.name, detail: recipeCategoryOf(r) }));
+    .map((r) => ({ value: r.recipeId, label: r.name, detail: recipeCategoriesOf(r).join(", ") }));
   const clientOptions = [...clients]
     .sort((a, b) => a.name.localeCompare(b.name, "fr"))
     .map((c) => ({ value: c.clientId, label: c.name, detail: c.kind === "particulier" ? "Particulier" : c.kind === "entreprise" ? "Entreprise" : undefined }));
@@ -1531,7 +1531,7 @@ export default function EventDetail() {
               <div>{grouped.map(renderCourseBlock)}</div>
               <div className="mt-2" ref={addRef}>
                 {addingRecipe ? (
-                  <SearchSelect options={recipeOptions} value="" onChange={addRecipe} onCreateNew={(q) => setNewRecipe({ name: q })} placeholder="Rechercher une recette…" autoFocus />
+                  <SearchSelect options={recipeOptions} value="" onChange={addRecipe} onCreateNew={(q) => setNewRecipe({ name: q })} placeholder="Nom ou catégorie de recette…" searchDetails autoFocus />
                 ) : (
                   <Button variant="subtle" size="sm" icon={<Plus />} onClick={() => setAddingRecipe(true)} className="-mx-1">
                     Ajouter une recette

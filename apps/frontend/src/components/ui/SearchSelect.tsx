@@ -21,23 +21,35 @@ export interface SearchSelectProps {
   // Called after a selection, so the caller can move the focus on.
   onCommit?: (value: string) => void;
   inputRef?: RefObject<HTMLInputElement>;
+  searchDetails?: boolean;
 }
 
 const ROW = "mx-1 flex h-7 items-center justify-between gap-2 rounded px-2 text-left text-sm hover:bg-hover touch:h-11 touch:text-base";
 
-// Prefix matches first, then shorter labels, then alphabetical.
-export function sortMatches(options: SearchSelectOption[], query: string): SearchSelectOption[] {
-  const q = query.toLowerCase();
+// Prefer label matches, with prefixes first, then shorter labels and alphabetical order.
+export function sortMatches(options: SearchSelectOption[], query: string, searchDetails = false): SearchSelectOption[] {
+  const normalize = (value: string) => {
+    const lower = value.toLowerCase();
+    return searchDetails ? lower.normalize("NFD").replace(/\p{M}/gu, "").trim() : lower;
+  };
+  const q = normalize(query);
   if (!q) return options;
+  const terms = q.split(/\s+/);
   return options
-    .filter((o) => o.label.toLowerCase().includes(q))
+    .map((option) => {
+      const label = normalize(option.label);
+      if (label.startsWith(q)) return { option, rank: 0 };
+      if (label.includes(q)) return { option, rank: 1 };
+      const searchable = `${label} ${normalize(option.detail ?? "")}`;
+      return { option, rank: searchDetails && terms.every((term) => searchable.includes(term)) ? 2 : -1 };
+    })
+    .filter(({ rank }) => rank >= 0)
     .sort((a, b) => {
-      const pa = a.label.toLowerCase().startsWith(q) ? 0 : 1;
-      const pb = b.label.toLowerCase().startsWith(q) ? 0 : 1;
-      if (pa !== pb) return pa - pb;
-      if (a.label.length !== b.label.length) return a.label.length - b.label.length;
-      return a.label.localeCompare(b.label, "fr");
-    });
+      return a.rank - b.rank ||
+        a.option.label.length - b.option.label.length ||
+        a.option.label.localeCompare(b.option.label, "fr");
+    })
+    .map(({ option }) => option);
 }
 
 export default function SearchSelect({
@@ -52,6 +64,7 @@ export default function SearchSelect({
   selectFirstOnEnter = true,
   onCommit,
   inputRef: externalInputRef,
+  searchDetails = false,
 }: SearchSelectProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -81,7 +94,7 @@ export default function SearchSelect({
 
   const selected = options.find((o) => o.value === value);
   const trimmed = query.trim();
-  const filtered = sortMatches(options, query);
+  const filtered = sortMatches(options, query, searchDetails);
   const canCreate = Boolean(onCreateNew && trimmed);
   const rowCount = filtered.length + (canCreate ? 1 : 0);
   const firstIndex = selectFirstOnEnter ? 0 : -1;
@@ -151,7 +164,7 @@ export default function SearchSelect({
               className={`${ROW} ${i === active ? "bg-hover" : ""} ${opt.value === value ? "font-medium" : ""}`}
             >
               <span className="truncate">{opt.label}</span>
-              {opt.detail && <span className="shrink-0 text-caption text-muted-foreground">{opt.detail}</span>}
+              {opt.detail && <span className="max-w-[50%] shrink-0 truncate text-caption text-muted-foreground" title={opt.detail}>{opt.detail}</span>}
             </button>
           ))}
           {canCreate && (

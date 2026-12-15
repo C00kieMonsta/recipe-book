@@ -28,6 +28,7 @@ import {
   groupByCourse,
   isIncompleteRecipe,
   pricePerGuestOf,
+  recipeCategoriesOf,
   recipeCategoryOf,
   revenueByKindLabel,
   revenueLinesTotal,
@@ -336,7 +337,7 @@ export default function EventEditor() {
   const marginPct = food.marginPct;
 
   const recipeOptions = useMemo(
-    () => [...allRecipes].filter((r) => !r.mergedIntoRecipeId).sort((a, b) => a.name.localeCompare(b.name, "fr")).map((r) => ({ value: r.recipeId, label: r.name, detail: recipeCategoryOf(r) })),
+    () => allRecipes.filter((r) => !r.mergedIntoRecipeId).sort((a, b) => a.name.localeCompare(b.name, "fr")).map((r) => ({ value: r.recipeId, label: r.name, detail: recipeCategoriesOf(r).join(", ") })),
     [allRecipes],
   );
   const recipeById = useMemo(() => new Map(allRecipes.map((r) => [r.recipeId, r])), [allRecipes]);
@@ -655,7 +656,7 @@ export default function EventEditor() {
       </Section>
 
       <Section title="Menu" meta={recipes.length > 0 ? `${recipes.length} ligne${recipes.length > 1 ? "s" : ""}` : undefined}>
-        <SearchSelect options={recipeOptions} value="" onChange={addRecipe} placeholder="Ajouter une recette…" onCreateNew={(q) => setNewRecipe({ name: q })} />
+        <SearchSelect options={recipeOptions} value="" onChange={addRecipe} placeholder="Nom ou catégorie de recette…" searchDetails onCreateNew={(q) => setNewRecipe({ name: q })} />
         {allRecipes.length === 0 && (
           <p className="mt-1 text-sm text-muted-foreground">Aucune recette pour l'instant · <Link to="/recipes" className="text-primary hover:underline">Créer une recette</Link></p>
         )}
