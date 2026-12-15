@@ -54,9 +54,14 @@ export default function ChristmasOrders() {
   const open = (order?: ChristmasOrder) => { setEditing(order ?? null); setDraft(order ? inputOf(order) : { ...empty(), orderedAt: new Date().getFullYear() === 2026 ? new Date().toISOString().slice(0,10) : "" }); setError(""); };
   async function save() {
     if (!draft || busy) return;
+    const order: ChristmasOrderInput = { ...draft, status: draft.status === "review" ? "confirmed" : draft.status };
+    if ((order.status === "confirmed" || order.status === "collected") && (!order.pickupDate || !order.lines.length)) {
+      setError("Pour confirmer la commande, renseignez une date de retrait et au moins un produit.");
+      return;
+    }
     setBusy(true); setError("");
     try {
-      const saved = editing ? await api.christmasOrders.update(editing.orderId, { order: draft, expectedUpdatedAt: editing.updatedAt }) : await api.christmasOrders.create(draft);
+      const saved = editing ? await api.christmasOrders.update(editing.orderId, { order, expectedUpdatedAt: editing.updatedAt }) : await api.christmasOrders.create(order);
       setOrders(old => [...old.filter(o => o.orderId !== saved.orderId), saved]); setDraft(null); setEditing(null);
     } catch (e) { setError(e instanceof Error ? e.message : "Enregistrement impossible"); }
     finally { setBusy(false); }
@@ -97,6 +102,7 @@ export default function ChristmasOrders() {
     {error && <p role="alert" className="no-print mb-3 text-danger">{error}</p>}
     {draft && <section className="no-print mb-6 rounded-lg border border-border p-4">
       <h2 className="mb-3 text-lg font-semibold">{editing ? "Modifier la commande" : "Nouvelle commande"}</h2>
+      {draft.status === "review" && <p className="mb-3 text-sm text-muted-foreground">L’enregistrement passe la commande en « Confirmée ».</p>}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <label className={label}>Client<input className={field} value={draft.clientName} onChange={e => patch("clientName",e.target.value)} /></label>
         <label className={label}>Date de commande<input type="date" className={field} value={draft.orderedAt} onChange={e => patch("orderedAt",e.target.value)} /></label>
