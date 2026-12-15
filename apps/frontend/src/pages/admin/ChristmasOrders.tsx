@@ -3,6 +3,8 @@ import { CHRISTMAS_PRODUCTS, christmasQuantities, christmasTotal, fmtEur, type C
 import { api } from "@/lib/api";
 import { useTopTitle } from "@/components/admin/AdminLayout";
 import { Button, PageHeader } from "@/components/ui";
+import { useAuth } from "@/contexts/AuthContext";
+import ChristmasRevenue from "./ChristmasRevenue";
 
 const labels: Record<ChristmasOrderStatus, string> = { review: "À vérifier", confirmed: "Confirmée", collected: "Retirée", cancelled: "Annulée" };
 const colors: Record<ChristmasOrderStatus, string> = { review: "bg-amber-100 text-amber-900", confirmed: "bg-green-100 text-green-800", collected: "bg-blue-100 text-blue-800", cancelled: "bg-gray-100 text-gray-700" };
@@ -28,12 +30,14 @@ function inputOf(o: ChristmasOrder): ChristmasOrderInput {
 
 export default function ChristmasOrders() {
   useTopTitle("Commandes Noël");
+  const { canAccessAccounting } = useAuth();
   const [orders, setOrders] = useState<ChristmasOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [date, setDate] = useState("");
-  const [view, setView] = useState<"departures" | "production">("departures");
+  const [view, setView] = useState<"departures" | "production" | "revenue">("departures");
+  const currentView = view === "revenue" && !canAccessAccounting ? "departures" : view;
   const [onePagePerDay, setOnePagePerDay] = useState(true);
   const [draft, setDraft] = useState<ChristmasOrderInput | null>(null);
   const [editing, setEditing] = useState<ChristmasOrder | null>(null);
@@ -95,9 +99,10 @@ export default function ChristmasOrders() {
       </select>
     </div>
     <div className="no-print mb-4 flex flex-wrap items-center gap-2">
-      <Button variant={view === "departures" ? "primary" : "default"} aria-pressed={view === "departures"} onClick={() => setView("departures")}>Départs par jour</Button>
-      <Button variant={view === "production" ? "primary" : "default"} aria-pressed={view === "production"} onClick={() => setView("production")}>Totaux à préparer</Button>
-      {view === "departures" && <label className="ml-auto flex items-center gap-2 text-sm"><input type="checkbox" checked={onePagePerDay} onChange={e => setOnePagePerDay(e.target.checked)} />Impression : un jour par page</label>}
+      <Button variant={currentView === "departures" ? "primary" : "default"} aria-pressed={currentView === "departures"} onClick={() => setView("departures")}>Départs par jour</Button>
+      <Button variant={currentView === "production" ? "primary" : "default"} aria-pressed={currentView === "production"} onClick={() => setView("production")}>Totaux à préparer</Button>
+      {canAccessAccounting && <Button variant={currentView === "revenue" ? "primary" : "default"} aria-pressed={currentView === "revenue"} onClick={() => setView("revenue")}>Chiffre d’affaires</Button>}
+      {currentView === "departures" && <label className="ml-auto flex items-center gap-2 text-sm"><input type="checkbox" checked={onePagePerDay} onChange={e => setOnePagePerDay(e.target.checked)} />Impression : un jour par page</label>}
     </div>
     {error && <p role="alert" className="no-print mb-3 text-danger">{error}</p>}
     {draft && <section className="no-print mb-6 rounded-lg border border-border p-4">
@@ -119,15 +124,15 @@ export default function ChristmasOrders() {
       {CHRISTMAS_PRODUCTS.map((product, i) => <div key={product.id}>
         {(i === 0 || CHRISTMAS_PRODUCTS[i-1].category !== product.category) && <h4 className="mt-3 text-sm font-semibold text-muted-foreground">{product.category}</h4>}
         <label className="flex min-h-10 items-center gap-2 border-b border-border py-1 text-sm">
-          <span className="flex-1">{product.name}</span><span className="w-20 text-right tabular-nums">{fmtEur(product.price)}</span>
+          <span className="flex-1">{product.name}</span>{canAccessAccounting && <span className="w-20 text-right tabular-nums">{fmtEur(product.price)}</span>}
           <input type="number" min={0} max={10000} step={1} aria-label={product.name} className="w-20 rounded border border-border bg-background px-2 py-1 text-right" value={draft.lines.find(l => l.productId === product.id)?.quantity ?? ""} onChange={e => { const q = Math.max(0, Math.floor(Number(e.target.value))); patch("lines", [...draft.lines.filter(l => l.productId !== product.id), ...(q ? [{ productId: product.id, quantity: q }] : [])]); }} />
         </label>
       </div>)}
-      <div className="mt-4 flex flex-wrap justify-end gap-2"><strong className="mr-auto">Total catalogue TVAC : {fmtEur(christmasTotal(draft))}</strong><Button variant="default" onClick={() => setDraft(null)}>Annuler</Button><Button disabled={busy || !draft.clientName.trim() || (draft.status === "confirmed" && (!draft.pickupDate || !draft.lines.length))} onClick={() => void save()}>Enregistrer</Button></div>
+      <div className="mt-4 flex flex-wrap justify-end gap-2">{canAccessAccounting && <strong className="mr-auto">Total catalogue TVAC : {fmtEur(christmasTotal(draft))}</strong>}<Button variant="default" onClick={() => setDraft(null)}>Annuler</Button><Button disabled={busy || !draft.clientName.trim() || (draft.status === "confirmed" && (!draft.pickupDate || !draft.lines.length))} onClick={() => void save()}>Enregistrer</Button></div>
     </section>}
     {loading ? <p>Chargement…</p> : <>
       <p className="no-print mb-4 text-sm text-muted-foreground">{visible.length} commandes · {active.length} confirmées / retirées · {review.length} à vérifier</p>
-      {view === "departures" ? <>
+      {currentView === "revenue" ? <ChristmasRevenue orders={visible} /> : currentView === "departures" ? <>
         {visible.length === 0 && <p>Aucune commande.</p>}
         {displayedDays.map(d => {
           const group = visible.filter(o => o.pickupDate === d);

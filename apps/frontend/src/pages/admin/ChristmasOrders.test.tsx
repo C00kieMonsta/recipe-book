@@ -6,6 +6,8 @@ import ChristmasOrders from "./ChristmasOrders";
 
 jest.mock("@/lib/api", () => ({ api: { christmasOrders: { list: jest.fn(), create: jest.fn(), update: jest.fn() } } }));
 jest.mock("@/components/admin/AdminLayout", () => ({ useTopTitle: jest.fn() }));
+let mockCanAccessAccounting = true;
+jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ canAccessAccounting: mockCanAccessAccounting }) }));
 
 const order: ChristmasOrder = {
   orderId: "order-1", createdAt: "2026-12-15T10:00:00Z", updatedAt: "2026-12-15T10:00:00Z",
@@ -31,6 +33,7 @@ describe("Christmas order confirmation on save", () => {
   beforeEach(() => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
     jest.resetAllMocks();
+    mockCanAccessAccounting = true;
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
@@ -69,5 +72,48 @@ describe("Christmas order confirmation on save", () => {
     expect(container.querySelector('[role="alert"]')?.textContent).toBe("Échec réseau");
     expect(container.textContent).toContain("Modifier la commande");
     expect(container.textContent).toContain("0 confirmées / retirées · 1 à vérifier");
+  });
+
+  it("opens departures without revenue and only shows the financial overview on request", async () => {
+    jest.mocked(api.christmasOrders.list).mockResolvedValue([
+      { ...order, status: "confirmed" },
+      { ...order, orderId: "collected", status: "collected", lines: [{ productId: "croquettes", quantity: 3 }] },
+      { ...order, orderId: "review", pickupDate: "", status: "review" },
+      { ...order, orderId: "cancelled", status: "cancelled" },
+    ]);
+    await act(async () => { root.render(<ChristmasOrders />); });
+    expect(container.querySelector('[aria-label="Chiffre d’affaires Noël"]')).toBeNull();
+    expect(container.textContent).not.toContain("€");
+    await click("Chiffre d’affaires");
+    const section = container.querySelector('[aria-label="Chiffre d’affaires Noël"]')!;
+    const cards = section.querySelectorAll(".text-2xl");
+    expect(cards[0].textContent).toContain("72,25");
+    expect(cards[1].textContent).toContain("58,00");
+    expect(section.textContent).toContain("Date à préciser");
+    expect(section.textContent).toContain("Croquette");
+    await click("Départs par jour");
+    expect(container.querySelector('[aria-label="Chiffre d’affaires Noël"]')).toBeNull();
+  });
+
+  it("uses the same date filter for revenue", async () => {
+    jest.mocked(api.christmasOrders.list).mockResolvedValue([
+      { ...order, status: "confirmed" },
+      { ...order, orderId: "another-day", pickupDate: "2026-12-26", status: "confirmed" },
+    ]);
+    await act(async () => { root.render(<ChristmasOrders />); });
+    await click("Chiffre d’affaires");
+    const select = container.querySelector('[aria-label="Jour de départ"]') as HTMLSelectElement;
+    await act(async () => { select.value = "2026-12-24"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+    const section = container.querySelector('[aria-label="Chiffre d’affaires Noël"]')!;
+    expect(section.querySelector(".text-2xl")?.textContent).toContain("58,00");
+    expect(section.textContent).not.toContain("26 décembre");
+  });
+
+  it("hides revenue and editor prices from accounts without accounting access", async () => {
+    mockCanAccessAccounting = false;
+    await render();
+    expect(container.textContent).not.toContain("Chiffre d’affaires");
+    expect(container.textContent).not.toContain("€");
+    expect(container.textContent).not.toContain("Total catalogue");
   });
 });
