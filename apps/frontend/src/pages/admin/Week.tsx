@@ -20,6 +20,7 @@ import {
   parseYmd,
   personName,
   prepDateOf,
+  prepPriorityOf,
   shortDayLabel,
   shortEventName,
   sortEventLines,
@@ -1275,7 +1276,7 @@ function ItemRow({ item, shared, dim, nested = false }: { item: RowItem; shared:
   const liftHandlers = guardLift(lift.handlers(dragItem));
   const moveOpen = moveOpenLocal || (moveRequest?.kind === item.kind && moveRequest.id === id);
   const done = status === "done";
-  const priority = item.kind === "recipe" ? item.line.priority : item.task.priority;
+  const priority = prepPriorityOf(item.kind === "recipe" ? item.line : item.task);
   const changePriority = (p: 1 | 2 | 3) => item.kind === "recipe" ? shared.priorityLine(ev, item.line, p) : shared.priorityTask(ev, item.task, p);
 
   const cycle = () =>

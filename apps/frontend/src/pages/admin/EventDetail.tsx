@@ -59,6 +59,7 @@ import {
   tasksOf,
   isMoved,
   prepDateOf,
+  prepPriorityOf,
   recipePreparationTasks,
   shiftPrepDates,
   foodCostOf,
@@ -1029,7 +1030,7 @@ export default function EventDetail() {
             </span>
           )}
           <LineStatus value={status} isTouch={isTouch} onChange={(v) => patchLine(line.lineId, { prepStatus: v })} />
-          <PrepPriorityButton value={line.priority} onChange={(priority) => patchLine(line.lineId, { priority })} />
+          <PrepPriorityButton value={prepPriorityOf(line)} onChange={(priority) => patchLine(line.lineId, { priority })} />
           <div className="min-w-0 flex-1 px-1">
             <Link to={`/recipes/${line.recipeId}`} title={recipe?.name} className="text-sm text-foreground hover:underline touch:text-base">
               {recipe?.name ?? "Recette supprimée"}
@@ -1157,7 +1158,7 @@ export default function EventDetail() {
     return (
       <div key={task.taskId} className={ROW}>
         <LineStatus value={task.prepStatus ?? "todo"} isTouch={isTouch} onChange={(v) => patchTask(task.taskId, { prepStatus: v })} />
-        <PrepPriorityButton value={task.priority} onChange={(priority) => patchTask(task.taskId, { priority })} />
+        <PrepPriorityButton value={prepPriorityOf(task)} onChange={(priority) => patchTask(task.taskId, { priority })} />
         <div className="min-w-0 flex-1 px-1">
           <button type="button" onClick={() => openTaskEdit(task)} title={task.label} className="text-left text-sm text-foreground hover:underline touch:text-base">
             {task.label}

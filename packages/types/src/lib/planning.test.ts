@@ -36,6 +36,7 @@ import {
   scheduledRecipeLines,
   prepLinesForDate,
   prepTasksForDate,
+  prepPriorityOf,
   prepWorkOrder,
   stepAvailability,
   pricePerGuestOf,
@@ -222,6 +223,26 @@ describe("prepLinesForDate", () => {
     expect(stepAvailability({}, undefined)).toEqual({ availability: "unknown", availabilityInherited: false });
     expect(prepWorkOrder({ prepStatus: "todo", availability: "ready" })).toBeLessThan(prepWorkOrder({ prepStatus: "todo", availability: "partial" }));
     expect(prepWorkOrder({ prepStatus: "todo", availability: "blocked" })).toBeLessThan(prepWorkOrder({ prepStatus: "done", availability: "ready" }));
+  });
+
+  it("uses the weekly priority in the day even when a legacy availability differs", () => {
+    const ev = event({
+      eventId: "priority",
+      date: "2026-10-17",
+      recipes: [line("quiche", { priority: 2, availability: "ready", prepStatus: "doing" })],
+      tasks: [{ taskId: "task", label: "Préparer", date: "2026-10-16", priority: 1, availability: "blocked", prepStatus: "done" }],
+    });
+
+    const [recipe] = prepLinesForDate([ev], recipeById, clientById, DEFAULT_COURSES, "2026-10-17");
+    const [task] = prepTasksForDate([ev], clientById, "2026-10-16");
+    expect(recipe).toMatchObject({ priority: prepPriorityOf(ev.recipes[0]), prepStatus: "doing" });
+    expect(task).toMatchObject({ priority: prepPriorityOf(ev.tasks![0]), prepStatus: "done" });
+    expect(recipe.priority).toBe(2);
+    expect(task.priority).toBe(1);
+    expect(prepWorkOrder(recipe)).toBeLessThan(prepWorkOrder(task));
+    expect(prepPriorityOf({ availability: "ready" })).toBe(1);
+    expect(prepPriorityOf({ availability: "partial" })).toBe(2);
+    expect(prepPriorityOf({})).toBe(3);
   });
 
   it("sums portions per recipe with one part per event", () => {

@@ -1,10 +1,10 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { CalendarDays, CheckCircle2, EyeOff, MoreHorizontal, Pencil, Plus, Printer, Share2, ShoppingCart, Trash2, UserPlus, X } from "lucide-react";
-import type { AppEvent, DayItem, Ingredient, Person, PrepAvailability, PrepLine, PrepStatus, PrepTask, PrestationTypeSetting, Recipe, ScaledIngredient } from "@packages/types";
+import type { AppEvent, DayItem, Ingredient, Person, PrepLine, PrepPriority, PrepStatus, PrepTask, PrestationTypeSetting, Recipe, ScaledIngredient } from "@packages/types";
 import {
   addDays, calcRecipeCost, checklistCount, completionFields, courseIndex, datesOfIsoWeek, DEFAULT_PRESTATION_TYPES, filterByPerson, fmtQty, fmtTime, groupByPerson, groupByRecipe, isoWeekOf, longDayLabel,
-  courseBucket, courseOf, parseIsoWeek, parseYmd, personName, prepLinesForDate, prepTasksForDate, prepWorkOrder, scaledIngredients, shortDayLabel, shortEventName, weekPlan,
+  courseBucket, courseOf, parseIsoWeek, parseYmd, personName, prepLinesForDate, prepPriorityOf, prepTasksForDate, prepWorkOrder, scaledIngredients, shortDayLabel, shortEventName, weekPlan,
 } from "@packages/types";
 import { api, ApiError, errorReason } from "@/lib/api";
 import { publishAssistantSelection } from "@/lib/assistant-context";
@@ -12,7 +12,7 @@ import { todayIso } from "@/lib/dates";
 import { buildGroceryItems, groceryTitleFor } from "@/lib/grocery";
 import { defaultTaskEventId } from "@/lib/tasks";
 import { readTour, writeTour } from "@/lib/tour-storage";
-import { plural, prestationLabel, usePlanningData } from "@/lib/use-planning-data";
+import { NEXT_STATUS, plural, prestationLabel, usePlanningData } from "@/lib/use-planning-data";
 import { weekSummary, type ChecklistIntent } from "@/lib/week-summary";
 import { useLocalStorage } from "@/hooks/use-local-storage";
 import { useLongPressDrag, type LongPressDragHandlers } from "@/hooks/use-long-press-drag";
@@ -31,7 +31,8 @@ import WeekChecklist from "@/components/admin/WeekChecklist";
 import WeekMeta from "@/components/admin/WeekMeta";
 import PersonChips, { PersonChip } from "@/components/admin/PersonChips";
 import PersonPicker from "@/components/admin/PersonPicker";
-
+import PrepPriorityButton, { PrepPriorityBadge, PREP_PRIORITY_LABEL } from "@/components/admin/PrepPriority";
+import { Dot, StatusDot } from "@/components/admin/StatusDot";
 import TaskComposer from "@/components/admin/TaskComposer";
 import TaskDialog, { type TaskDialogValue } from "@/components/admin/TaskDialog";
 import {
@@ -138,32 +139,23 @@ function guardLift(h: LongPressDragHandlers): LongPressDragHandlers {
   };
 }
 
-const AVAILABILITY_OPTIONS = [
-  { value: "ready", label: "À commencer", colour: "green" },
-  { value: "partial", label: "En partie possible", colour: "orange" },
-  { value: "blocked", label: "Attendre les courses", colour: "red" },
-  { value: "unknown", label: "À vérifier", colour: "gray" },
-] as const;
-const AVAILABILITY_BORDER: Record<PrepAvailability, string> = {
-  ready: "border-l-4 border-l-green-600",
-  partial: "border-l-4 border-l-orange-500",
-  blocked: "border-l-4 border-l-red-600",
-  unknown: "border-l-4 border-l-transparent",
-};
-
-function AvailabilityControl({ value = "unknown", onChange, name, inherited = false }: {
-  value?: PrepAvailability; onChange: (value: PrepAvailability) => void; name: string; inherited?: boolean;
+function PlanningRowControls({ status, priority, onStatus, onPriority }: {
+  status?: PrepStatus;
+  priority: PrepPriority;
+  onStatus?: (status: PrepStatus) => void;
+  onPriority: (priority: PrepPriority) => void;
 }) {
-  const selected = AVAILABILITY_OPTIONS.find((option) => option.value === value) ?? AVAILABILITY_OPTIONS[3];
   return (
-    <>
-      <span className="hidden print:inline"><Tag colour={selected.colour}>{selected.label}</Tag></span>
-      <span className="no-print inline-flex">
-        {inherited ? <Tag colour={selected.colour} title="Disponibilité héritée de la recette">{selected.label}</Tag> :
-          <SelectPill value={value} options={[...AVAILABILITY_OPTIONS]} onChange={(v) => onChange(v as PrepAvailability)}
-            aria-label={`Disponibilité · ${name} · ${selected.label}`} title="Disponibilité des ingrédients" />}
-      </span>
-    </>
+    <div className={`${ABOVE} flex shrink-0 items-center gap-1`}>
+      {status && onStatus && (
+        <>
+          <StatusDot value={status} onCycle={() => onStatus(NEXT_STATUS[status])} className="no-print" />
+          <span className="hidden print:inline-flex"><Dot status={status} /></span>
+        </>
+      )}
+      <span className="no-print inline-flex"><PrepPriorityButton value={priority} onChange={onPriority} /></span>
+      <span className="hidden print:inline">Priorité {priority}</span>
+    </div>
   );
 }
 
@@ -181,19 +173,16 @@ function MorningGuide({ items }: { items: DayItem[] }) {
   return (
     <section aria-label="Ordre de travail" className="mt-4 rounded-lg border border-divider bg-background p-3">
       <h3 className="font-semibold">Par quoi commencer ?</h3>
-      <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
-        {AVAILABILITY_OPTIONS.map((option) => {
-          const count = remaining.filter((item) => (item.availability ?? "unknown") === option.value).length;
-          return <div key={option.value} className={`min-w-0 rounded border border-divider px-3 py-2 ${AVAILABILITY_BORDER[option.value]}`}>
-            <span className="block font-semibold tabular-nums">{count} <Tag colour={option.colour}>{option.label}</Tag></span>
-            <span className="mt-1 block text-sm text-muted-foreground">{({
-              ready: "Tous les ingrédients sont là.", partial: "Faire uniquement les étapes prêtes.",
-              blocked: "Ne rien commencer.", unknown: "Confirmer les ingrédients d’abord.",
-            })[option.value]}</span>
-          </div>;
-        })}
+      <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+        {([1, 2, 3] as const).map((priority) => (
+          <div key={priority} className="flex items-center gap-2 rounded border border-divider px-3 py-2 text-sm">
+            <PrepPriorityBadge value={priority} />
+            <span className="flex-1">{PREP_PRIORITY_LABEL[priority]}</span>
+            <span className="font-semibold tabular-nums">{remaining.filter((item) => prepPriorityOf(item) === priority).length}</span>
+          </div>
+        ))}
       </div>
-      <p className="mt-2 text-sm text-muted-foreground">Cochez une préparation quand elle est terminée. La couleur indique la disponibilité, pas l’avancement.</p>
+      <p className="mt-2 text-sm text-muted-foreground">Touchez la pastille de statut pour passer de « À faire » à « En cours », puis à « Fait ».</p>
     </section>
   );
 }
@@ -514,12 +503,12 @@ export default function Day() {
     }
   }, [patchLine, patchTask, writeError]);
 
-  const setAvailability = async (eventId: string, lineId: string, availability: PrepAvailability, taskId?: string) => {
+  const setPriority = async (item: { eventId: string } & ({ lineId: string } | { taskId: string }), priority: PrepPriority) => {
     try {
-      if (taskId) await patchTask(eventId, taskId, { availability });
-      else await patchLine(eventId, lineId, { availability });
+      if ("taskId" in item) await patchTask(item.eventId, item.taskId, { priority });
+      else await patchLine(item.eventId, item.lineId, { priority });
     } catch (e) {
-      writeError(e, eventId, "Erreur lors de la mise à jour de la disponibilité");
+      writeError(e, item.eventId, "Erreur lors de la mise à jour de la priorité");
     }
   };
 
@@ -849,12 +838,14 @@ export default function Day() {
             const recipeName = recipeById.get(line.recipeId)?.name ?? line.recipeId;
             const allDone = stepsFor(item.eventId, line.lineId).every((step) => step.prepStatus === "done");
             result.push(
-              <li key={`heading:${item.eventId}:${line.lineId}`} className={`mt-3 rounded px-3 py-2 ${AVAILABILITY_BORDER[allDone ? "unknown" : line.availability ?? "unknown"]}`}>
-                <Link to={`/events/${item.eventId}/lines/${line.lineId}`} state={{ from: here }} className="font-semibold hover:underline">{recipeName}</Link>
-                <span className="ml-2 text-sm text-muted-foreground">{line.portions} portions</span>
+              <li key={`heading:${item.eventId}:${line.lineId}`} className="mt-3 rounded px-3 py-2">
+                <div className="flex flex-wrap items-center gap-x-2">
+                  <PlanningRowControls priority={prepPriorityOf(line)} onPriority={(p) => void setPriority({ eventId: item.eventId, lineId: line.lineId }, p)} />
+                  <Link to={`/events/${item.eventId}/lines/${line.lineId}`} state={{ from: here }} className="font-semibold hover:underline">{recipeName}</Link>
+                  <span className="text-sm text-muted-foreground">{line.portions} portions</span>
+                </div>
                 <div className="flex flex-wrap items-center gap-x-3">
-                  {allDone ? <Tag colour="gray">Terminé</Tag> :
-                    <AvailabilityControl name={recipeName} value={line.availability} onChange={(v) => void setAvailability(item.eventId, line.lineId, v)} />}
+                  {allDone && <Tag colour="gray">Terminé</Tag>}
                   {stageMeta(item.eventId, line.lineId)}
                 </div>
               </li>,
@@ -906,7 +897,7 @@ export default function Day() {
           from={here}
           second={second}
           onStatus={(s) => setStatus(item, s)}
-          onAvailability={(v) => void setAvailability(item.eventId, item.lineId, v)}
+          onPriority={(p) => void setPriority(item, p)}
           stepMeta={stageMeta(item.eventId, item.lineId)}
           onAssign={onAssign}
           days={weekDates}
@@ -922,7 +913,7 @@ export default function Day() {
         people={people}
         second={second}
         onStatus={(s) => setStatus(item, s)}
-        onAvailability={(v) => void setAvailability(item.eventId, item.recipeLineId ?? "", v, item.taskId)}
+        onPriority={(p) => void setPriority(item, p)}
         displayLabel={(() => {
           const prefix = item.recipeId && recipeById.get(item.recipeId)?.name;
           return prefix && item.label.startsWith(`${prefix} · `) ? item.label.slice(prefix.length + 3) : item.label;
@@ -1472,24 +1463,21 @@ interface LineRowProps extends RowLiftProps {
   from: string;
   second: string;
   onStatus: (s: PrepStatus) => void;
-  onAvailability: (value: PrepAvailability) => void;
+  onPriority: (value: PrepPriority) => void;
   stepMeta: ReactNode;
   onAssign?: (next: string[]) => void;
   days: string[];
   onMove: (date: string) => void;
 }
 
-// One prep line: the pill on pointer screens, the dot on touch; the whole row links to the fiche.
-function LineRow({ line, people, to, from, second, onStatus, onAvailability, stepMeta, onAssign, days, onMove, liftHandlers, lifted, moveOpen, onMoveClose, draggable, onNativeDragStart, onNativeDragEnd }: LineRowProps) {
+// The row links to the prep sheet, with separate priority and status controls.
+function LineRow({ line, people, to, from, second, onStatus, onPriority, stepMeta, onAssign, days, onMove, liftHandlers, lifted, moveOpen, onMoveClose, draggable, onNativeDragStart, onNativeDragEnd }: LineRowProps) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const isDone = line.prepStatus === "done";
-  const assign: ActionMenuItem[] = [
-    ...(onAssign ? [{ label: "Assigner", icon: <UserPlus />, onClick: () => setPickerOpen(true) }] : []),
-    { label: "Marquer en cours", onClick: () => onStatus("doing") },
-  ];
+  const assign: ActionMenuItem[] = onAssign ? [{ label: "Assigner", icon: <UserPlus />, onClick: () => setPickerOpen(true) }] : [];
   return (
-    <li {...liftHandlers} draggable={draggable || undefined} onDragStart={onNativeDragStart} onDragEnd={onNativeDragEnd} className={`group relative flex min-h-9 touch-pan-y items-center gap-2 rounded px-2 hover:bg-hover touch:min-h-11 ${AVAILABILITY_BORDER[isDone ? "unknown" : line.availability ?? "unknown"]} ${draggable ? "cursor-grab" : ""} ${isDone ? "text-muted-foreground" : ""} ${lifted ? "opacity-40" : ""}`}>
-      <CompletionCheck name={line.recipeName} status={line.prepStatus} onChange={onStatus} />
+    <li {...liftHandlers} draggable={draggable || undefined} onDragStart={onNativeDragStart} onDragEnd={onNativeDragEnd} className={`group relative flex min-h-9 touch-pan-y items-center gap-2 rounded px-2 hover:bg-hover touch:min-h-11 ${draggable ? "cursor-grab" : ""} ${isDone ? "text-muted-foreground" : ""} ${lifted ? "opacity-40" : ""}`}>
+      <PlanningRowControls status={line.prepStatus} priority={prepPriorityOf(line)} onStatus={onStatus} onPriority={onPriority} />
       <div className="min-w-0 flex-1 py-1">
       <Link to={to} state={{ from }} draggable={false} className="block min-w-0 before:absolute before:inset-0 before:rounded">
         <span className="min-w-0 flex-1">
@@ -1500,7 +1488,7 @@ function LineRow({ line, people, to, from, second, onStatus, onAvailability, ste
         </span>
       </Link>
       <div className={`${ABOVE} flex flex-wrap items-center gap-x-2`}>
-        {isDone ? <Tag colour="gray">Terminé</Tag> : <AvailabilityControl name={line.recipeName} value={line.availability} onChange={onAvailability} />}
+        {isDone && <Tag colour="gray">Terminé</Tag>}
         {line.prepStatus === "doing" && <Tag colour="blue">En cours</Tag>}
         {stepMeta}
       </div>
@@ -1521,7 +1509,7 @@ interface TaskRowProps extends RowLiftProps {
   people: Person[];
   second: string;
   onStatus: (s: PrepStatus) => void;
-  onAvailability: (value: PrepAvailability) => void;
+  onPriority: (value: PrepPriority) => void;
   displayLabel: string;
   onAssign?: (next: string[]) => void;
   onEdit: () => void;
@@ -1531,18 +1519,17 @@ interface TaskRowProps extends RowLiftProps {
 }
 
 // One task: same row as a line without portions; the whole row opens the edit dialog.
-function TaskRow({ task, people, second, onStatus, onAvailability, displayLabel, onAssign, onEdit, onDelete, days, onMove, liftHandlers, lifted, moveOpen, onMoveClose, draggable, onNativeDragStart, onNativeDragEnd }: TaskRowProps) {
+function TaskRow({ task, people, second, onStatus, onPriority, displayLabel, onAssign, onEdit, onDelete, days, onMove, liftHandlers, lifted, moveOpen, onMoveClose, draggable, onNativeDragStart, onNativeDragEnd }: TaskRowProps) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const isDone = task.prepStatus === "done";
   const after: ActionMenuItem[] = [
     ...(onAssign ? [{ label: "Assigner", icon: <UserPlus />, onClick: () => setPickerOpen(true) } as ActionMenuItem] : []),
-    { label: "Marquer en cours", onClick: () => onStatus("doing") },
     { kind: "separator" },
     { label: "Supprimer", icon: <Trash2 />, variant: "danger", onClick: onDelete },
   ];
   return (
-    <li {...liftHandlers} draggable={draggable || undefined} onDragStart={onNativeDragStart} onDragEnd={onNativeDragEnd} className={`group relative flex min-h-9 touch-pan-y items-center gap-2 rounded px-2 hover:bg-hover touch:min-h-11 ${task.recipeLineId ? "ml-5" : ""} ${AVAILABILITY_BORDER[isDone ? "unknown" : task.availability ?? "unknown"]} ${draggable ? "cursor-grab" : ""} ${isDone ? "text-muted-foreground" : ""} ${lifted ? "opacity-40" : ""}`}>
-      <CompletionCheck name={displayLabel} status={task.prepStatus} onChange={onStatus} />
+    <li {...liftHandlers} draggable={draggable || undefined} onDragStart={onNativeDragStart} onDragEnd={onNativeDragEnd} className={`group relative flex min-h-9 touch-pan-y items-center gap-2 rounded px-2 hover:bg-hover touch:min-h-11 ${task.recipeLineId ? "ml-5" : ""} ${draggable ? "cursor-grab" : ""} ${isDone ? "text-muted-foreground" : ""} ${lifted ? "opacity-40" : ""}`}>
+      <PlanningRowControls status={task.prepStatus} priority={prepPriorityOf(task)} onStatus={onStatus} onPriority={onPriority} />
       <div className="min-w-0 flex-1 py-1">
       <button type="button" onClick={onEdit} title={displayLabel} className="block w-full text-left before:absolute before:inset-0 before:rounded">
         <span className="min-w-0 flex-1">
@@ -1559,8 +1546,7 @@ function TaskRow({ task, people, second, onStatus, onAvailability, displayLabel,
         </span>
       </button>
       <div className={`${ABOVE} flex flex-wrap items-center gap-x-2`}>
-        {isDone ? <Tag colour="gray">Terminé</Tag> :
-          <AvailabilityControl name={displayLabel} value={task.availability} inherited={task.availabilityInherited} onChange={onAvailability} />}
+        {isDone && <Tag colour="gray">Terminé</Tag>}
         {task.prepStatus === "doing" && <Tag colour="blue">En cours</Tag>}
         {task.recipeLineId && <Button className="no-print text-muted-foreground" variant="ghost" size="sm" icon={<CalendarDays />} onClick={onEdit}>Changer de jour</Button>}
       </div>

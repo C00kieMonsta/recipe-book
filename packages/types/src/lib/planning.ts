@@ -1,5 +1,5 @@
 import type { Client } from "../entities/client";
-import type { AppEvent, EventRecipeLine, EventTask, PrepAvailability, PrepStatus } from "../entities/event";
+import type { AppEvent, EventRecipeLine, EventTask, PrepAvailability, PrepPriority, PrepStatus } from "../entities/event";
 import type { VatRate } from "../entities/ledger";
 import type { Recipe } from "../entities/recipe";
 import type { Person } from "../entities/settings";
@@ -344,6 +344,7 @@ export interface PrepLine {
   portions: number;
   course: string;
   prepStatus: PrepStatus;
+  priority?: PrepPriority;
   availability?: PrepAvailability;
   // The prep day, which is the event day unless the line was moved.
   date: string;
@@ -371,6 +372,7 @@ export interface PrepTask {
   taskId: string;
   label: string;
   prepStatus: PrepStatus;
+  priority?: PrepPriority;
   availability?: PrepAvailability;
   date: string;
   eventDate: string;
@@ -417,6 +419,7 @@ function toPrepLine(
     portions: line.portions,
     course: courseBucket(courseOf(line, recipe), courses),
     prepStatus: line.prepStatus ?? "todo",
+    priority: prepPriorityOf(line),
     availability: line.availability,
     date,
     eventDate,
@@ -438,9 +441,19 @@ export function stepAvailability(
   return { availability: task.availability ?? "unknown", availabilityInherited: false };
 }
 
-export function prepWorkOrder(item: { prepStatus: PrepStatus; availability?: PrepAvailability }): number {
-  if (item.prepStatus === "done") return 4;
-  return ({ ready: 0, partial: 1, unknown: 2, blocked: 3 })[item.availability ?? "unknown"];
+const LEGACY_AVAILABILITY_PRIORITY: Record<PrepAvailability, PrepPriority> = {
+  ready: 1,
+  partial: 2,
+  blocked: 3,
+  unknown: 3,
+};
+
+export function prepPriorityOf(item: { priority?: PrepPriority; availability?: PrepAvailability }): PrepPriority {
+  return item.priority ?? LEGACY_AVAILABILITY_PRIORITY[item.availability ?? "unknown"];
+}
+
+export function prepWorkOrder(item: { prepStatus: PrepStatus; priority?: PrepPriority; availability?: PrepAvailability }): number {
+  return item.prepStatus === "done" ? 4 : prepPriorityOf(item);
 }
 
 function toPrepTask(event: AppEvent, task: EventTask, clientById: ClientLookup): PrepTask {
@@ -462,6 +475,7 @@ function toPrepTask(event: AppEvent, task: EventTask, clientById: ClientLookup):
     ...stepAvailability(task, line),
     label: task.label,
     prepStatus: task.prepStatus ?? "todo",
+    priority: prepPriorityOf(task),
     date: task.date,
     eventDate,
     moved: task.date !== eventDate,
