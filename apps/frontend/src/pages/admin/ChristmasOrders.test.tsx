@@ -75,6 +75,43 @@ describe("Christmas order confirmation on save", () => {
     expect(container.textContent).toContain("0 confirmées / retirées · 1 à vérifier");
   });
 
+  it("records pickup and undoes it from the departures table using the saved version", async () => {
+    const confirmed = { ...order, status: "confirmed" as const };
+    const savedAt = "2026-12-24T10:00:00Z";
+    jest.mocked(api.christmasOrders.list).mockResolvedValue([confirmed]);
+    jest.mocked(api.christmasOrders.update).mockImplementation(async (_id, body) => ({
+      ...confirmed, ...body.order, updatedAt: savedAt,
+    }));
+    await act(async () => { root.render(<ChristmasOrders />); });
+    const checkbox = container.querySelector<HTMLInputElement>('input[aria-label="Commande retirée · Client Noël"]')!;
+
+    await act(async () => checkbox.click());
+    expect(api.christmasOrders.update).toHaveBeenNthCalledWith(1, order.orderId, {
+      expectedUpdatedAt: order.updatedAt,
+      order: expect.objectContaining({ status: "collected", notes: order.notes, lines: order.lines, sourceKey: order.sourceKey }),
+    });
+    expect(checkbox.checked).toBe(true);
+    expect(container.querySelector('[aria-live="polite"]')?.textContent).toBe("Retirée");
+
+    await act(async () => checkbox.click());
+    expect(api.christmasOrders.update).toHaveBeenNthCalledWith(2, order.orderId, {
+      expectedUpdatedAt: savedAt,
+      order: expect.objectContaining({ status: "confirmed" }),
+    });
+    expect(checkbox.checked).toBe(false);
+    expect(container.querySelector('[aria-live="polite"]')?.textContent).toBe("Confirmée");
+  });
+
+  it("keeps the pickup unchecked when saving the status fails", async () => {
+    jest.mocked(api.christmasOrders.list).mockResolvedValue([{ ...order, status: "confirmed" }]);
+    jest.mocked(api.christmasOrders.update).mockRejectedValue(new Error("La commande a changé. Rechargez-la."));
+    await act(async () => { root.render(<ChristmasOrders />); });
+    const checkbox = container.querySelector<HTMLInputElement>('input[aria-label="Commande retirée · Client Noël"]')!;
+    await act(async () => checkbox.click());
+    expect(checkbox.checked).toBe(false);
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("La commande a changé. Rechargez-la.");
+  });
+
   it("opens departures without revenue and only shows the financial overview on request", async () => {
     jest.mocked(api.christmasOrders.list).mockResolvedValue([
       { ...order, status: "confirmed" },

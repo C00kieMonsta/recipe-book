@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { CHRISTMAS_PRODUCTS, christmasQuantities, christmasTotal, fmtEur, type ChristmasOrder, type ChristmasOrderInput, type ChristmasOrderStatus } from "@packages/types";
 import { api } from "@/lib/api";
 import { useTopTitle } from "@/components/admin/AdminLayout";
-import { Button, PageHeader } from "@/components/ui";
+import { Button, Checkbox, PageHeader } from "@/components/ui";
 import { useAuth } from "@/contexts/AuthContext";
 import ChristmasRevenue from "./ChristmasRevenue";
 import ChristmasGroceries from "./ChristmasGroceries";
@@ -43,6 +43,7 @@ export default function ChristmasOrders() {
   const [draft, setDraft] = useState<ChristmasOrderInput | null>(null);
   const [editing, setEditing] = useState<ChristmasOrder | null>(null);
   const [busy, setBusy] = useState(false);
+  const [savingPickups, setSavingPickups] = useState<Set<string>>(new Set());
 
   async function reload() {
     setLoading(true); setError("");
@@ -72,6 +73,28 @@ export default function ChristmasOrders() {
     finally { setBusy(false); }
   }
 
+  async function setCollected(order: ChristmasOrder, collected: boolean) {
+    const { orderId, status, updatedAt } = order;
+    if (status !== (collected ? "confirmed" : "collected") || savingPickups.has(orderId) || (draft && editing?.orderId === orderId)) return;
+    setSavingPickups(current => new Set(current).add(orderId));
+    setError("");
+    try {
+      const saved = await api.christmasOrders.update(orderId, {
+        order: { ...inputOf(order), status: collected ? "collected" : "confirmed" },
+        expectedUpdatedAt: updatedAt,
+      });
+      setOrders(current => current.map(item => item.orderId === orderId ? saved : item));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Le statut du retrait n’a pas pu être enregistré.");
+    } finally {
+      setSavingPickups(current => {
+        const remaining = new Set(current);
+        remaining.delete(orderId);
+        return remaining;
+      });
+    }
+  }
+
   const displayedDays = days.filter(d => visible.some(o => o.pickupDate === d));
   return <div className={"christmas-overview mx-auto max-w-wide print-sheet " + (onePagePerDay ? "christmas-page-per-day" : "")}>
     <style>{`
@@ -92,7 +115,7 @@ export default function ChristmasOrders() {
     <PageHeader title="Commandes Noël 2026" icon="🎄" />
     <div className="no-print mb-4 flex flex-wrap gap-2">
       <Button onClick={() => open()}>+ Nouvelle commande</Button>
-      <Button variant="default" onClick={() => void reload()}>Actualiser</Button>
+      <Button variant="default" disabled={savingPickups.size > 0} onClick={() => void reload()}>Actualiser</Button>
       <Button variant="default" onClick={() => window.print()} disabled={loading || !!draft}>Imprimer</Button>
       <input className="rounded border border-border bg-background px-2 text-sm" aria-label="Chercher un client" placeholder="Chercher un client" value={query} onChange={e => setQuery(e.target.value)} />
       <select aria-label="Jour de départ" className="rounded border border-border bg-background px-2 text-sm" value={date} onChange={e => setDate(e.target.value)}>
@@ -142,11 +165,11 @@ export default function ChristmasOrders() {
             <h2 className="mb-2 flex items-center gap-3 border-b-2 border-foreground pb-2 text-lg font-semibold capitalize">{dateLabel(d)}<span className="text-sm font-normal text-muted-foreground">{group.length} commandes</span></h2>
             <div className="christmas-scroll overflow-x-auto">
               <table className="christmas-table w-full min-w-[640px] text-left text-sm">
-                <thead><tr className="border-b border-border bg-muted"><th scope="col" className="w-24 p-2">Heure</th><th scope="col" className="w-48 p-2">Client</th><th scope="col" className="p-2">Commande</th><th scope="col" className="w-28 p-2">Statut</th><th scope="col" className="w-12 p-2"><span className="sr-only">Contrôle départ</span>✓</th></tr></thead>
+                <thead><tr className="border-b border-border bg-muted"><th scope="col" className="w-24 p-2">Heure</th><th scope="col" className="w-48 p-2">Client</th><th scope="col" className="p-2">Commande</th><th scope="col" className="w-28 p-2">Statut</th><th scope="col" className="w-12 p-2 text-center">Retrait</th></tr></thead>
                 <tbody>{group.map(o => <tr key={o.orderId} className={"border-b border-border align-top " + (o.status === "cancelled" ? "text-muted-foreground line-through" : "")}>
                   <td className="p-2 tabular-nums">{o.pickupTime || "À préciser"}</td>
                   <th scope="row" className="p-2 font-medium">
-                    <button className="no-print text-left hover:underline" onClick={() => open(o)}>{o.clientName}</button>
+                    <button className="no-print text-left hover:underline" disabled={savingPickups.has(o.orderId)} onClick={() => open(o)}>{o.clientName}</button>
                     <span className="hidden print:inline">{o.clientName}</span>
                     {o.notes && <span className="no-print mt-1 block text-caption font-normal text-muted-foreground">Note · ouvrir</span>}
                   </th>
@@ -154,8 +177,19 @@ export default function ChristmasOrders() {
                     {o.lines.map(l => <span key={l.productId}><strong className="tabular-nums">{l.quantity} ×</strong> {shortNames[l.productId]}</span>)}
                     {!o.lines.length && <span>À préciser</span>}
                   </div></td>
-                  <td className="p-2"><span className={"inline-block whitespace-nowrap rounded px-1.5 py-0.5 " + colors[o.status]}>{labels[o.status]}</span></td>
-                  <td className="p-2 text-center"><span aria-label="Case de contrôle départ" className="inline-block h-4 w-4 border border-foreground" /></td>
+                  <td className="p-2"><span aria-live="polite" className={"inline-block whitespace-nowrap rounded px-1.5 py-0.5 " + colors[o.status]}>{labels[o.status]}</span></td>
+                  <td className="p-2 text-center">
+                    {(o.status === "confirmed" || o.status === "collected") && <>
+                      <Checkbox
+                        aria-label={`Commande retirée · ${o.clientName}`}
+                        checked={o.status === "collected"}
+                        disabled={savingPickups.has(o.orderId) || (!!draft && editing?.orderId === o.orderId)}
+                        onChange={checked => void setCollected(o, checked)}
+                        className="no-print"
+                      />
+                      <span aria-hidden="true" className="hidden print:inline-block h-4 w-4 border border-foreground text-center leading-none">{o.status === "collected" ? "✓" : ""}</span>
+                    </>}
+                  </td>
                 </tr>)}</tbody>
               </table>
             </div>
