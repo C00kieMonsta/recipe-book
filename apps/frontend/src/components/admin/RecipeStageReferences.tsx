@@ -1,8 +1,8 @@
 import { Link } from "react-router-dom";
 import type { Recipe } from "@packages/types";
-import { recipeCuttingSteps } from "@/lib/tasks";
+import { recipeCookingSteps, recipeCuttingSteps } from "@/lib/tasks";
 
-interface CuttingRecipeLine {
+interface RecipeStageLine {
   eventId: string;
   lineId: string;
   recipeId: string;
@@ -12,23 +12,26 @@ interface CuttingRecipeLine {
   prepStatus?: string;
 }
 
-export default function RecipeCuttingReferences({ lines, recipes, from }: {
-  lines: readonly CuttingRecipeLine[];
+export default function RecipeStageReferences({ lines, recipes, from, kind = "cutting" }: {
+  lines: readonly RecipeStageLine[];
   recipes: ReadonlyMap<string, Recipe>;
   from: string;
+  kind?: "cutting" | "cooking";
 }) {
+  const stepsFor = kind === "cooking" ? recipeCookingSteps : recipeCuttingSteps;
+  const title = kind === "cooking" ? "Cuissons dans les recettes" : "Découpes à vérifier dans les recettes";
   const entries = lines.flatMap((line) => {
     if (line.prepStatus === "done") return [];
     const recipe = recipes.get(line.recipeId);
     if (!recipe) return [];
-    const steps = recipeCuttingSteps(recipe.techniques);
+    const steps = stepsFor(recipe.techniques);
     return steps.length ? [{ line, recipe, steps }] : [];
   });
   if (!entries.length) return null;
 
   return (
-    <section className="mt-5 border-t border-divider pt-3" aria-label="Découpes dans les recettes">
-      <h4 className="font-semibold">Découpes à vérifier dans les recettes</h4>
+    <section className="mt-5 border-t border-divider pt-3" aria-label={title}>
+      <h4 className="font-semibold">{title}</h4>
       <ul className="mt-1 divide-y divide-divider">
         {entries.map(({ line, recipe, steps }) => (
           <li key={`${line.eventId}:${line.lineId}`}>

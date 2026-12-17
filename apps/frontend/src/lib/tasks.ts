@@ -1,9 +1,13 @@
 import type { AppEvent } from "@packages/types";
+import { stripStepMarkup } from "@packages/types";
 
 export const MORNING_CUTTING_TITLE = "Mise en place du matin et découpe";
 export const MORNING_CUTTING_PREFIX = "Découpe du matin · ";
+export const COOKING_TASK_PREFIX = "Cuisson · ";
 
 const CUTTING_ACTION = /^(?:(?:finir de|commencer a|puis)\s+)?(?:decoupe(?:r)?|taill(?:e|er|age)|coup(?:e|er)|trancher|detailler|eminc(?:er|age)|cisel(?:er|age)|hach(?:er|age)|epluch(?:er|age)|epepiner|equeuter|effeuiller|parer|raper|lever les supremes|passer (?:a|sur) la mandoline)\b/i;
+const COOKING_ACTION = /^(?:(?:faire|laisser|finir de|commencer a|puis)\s+)?(?:cuire|precuire|cuisson|rotir|braiser|blanchir|pocher|saisir|colorer|confire|frire|rechauffer|enfourner|carameliser|torrefier|mijoter|griller|faire revenir|revenir|reduire|faire suer|suer|porter a ebullition)\b/i;
+const COOKING_TASK = /^(?:lancer\b.*\bcuisson\b|produire\b.*\bfoie gras\b|preparer\b.*\b(?:carottes confites|chicons braises|fenouil roti|pommes aux airelles|jus miso|sauce aux mures|sauce champagne-citron|presse de pommes de terre))\b/i;
 
 function normalizedAction(value: string): string {
   return value.normalize("NFD").replace(/\p{M}/gu, "").replace(/^[\s*#\d.)–-]+/, "").trim();
@@ -18,6 +22,20 @@ export function isMorningCuttingTask(task: { label: string; morningCutting?: boo
 
 export function morningCuttingLabel(label: string): string {
   return label.startsWith(MORNING_CUTTING_PREFIX) ? label.slice(MORNING_CUTTING_PREFIX.length) : label;
+}
+
+export function isCookingTask(task: { label: string; morningCutting?: boolean }): boolean {
+  if (isMorningCuttingTask(task)) return false;
+  return task.label.split(/\s+·\s+/).some((part) => {
+    const label = normalizedAction(part);
+    return COOKING_ACTION.test(label) || COOKING_TASK.test(label);
+  });
+}
+
+export function recipeCookingSteps(techniques: readonly string[]): string[] {
+  return techniques.filter((step) => normalizedAction(stripStepMarkup(step))
+    .split(/(?:[.!?;:,]\s+|\n|\s+[—–]\s+|\s+(?:et|puis)\s+)/)
+    .some((clause) => COOKING_ACTION.test(normalizedAction(clause))));
 }
 
 // Techniques are free text. Surface identifiable cutting instructions for review,

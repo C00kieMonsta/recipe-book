@@ -10,7 +10,7 @@ import { api, ApiError, errorReason } from "@/lib/api";
 import { publishAssistantSelection } from "@/lib/assistant-context";
 import { todayIso } from "@/lib/dates";
 import { buildGroceryItems, groceryTitleFor } from "@/lib/grocery";
-import { defaultTaskEventId, isMorningCuttingTask, morningCuttingLabel, MORNING_CUTTING_PREFIX, MORNING_CUTTING_TITLE } from "@/lib/tasks";
+import { COOKING_TASK_PREFIX, defaultTaskEventId, isCookingTask, isMorningCuttingTask, morningCuttingLabel, MORNING_CUTTING_PREFIX, MORNING_CUTTING_TITLE } from "@/lib/tasks";
 import { readTour, writeTour } from "@/lib/tour-storage";
 import { NEXT_STATUS, plural, prestationLabel, usePlanningData } from "@/lib/use-planning-data";
 import { weekSummary, type ChecklistIntent } from "@/lib/week-summary";
@@ -23,7 +23,7 @@ import { clearMiseEnPlace } from "@/hooks/use-mise-en-place";
 import { useBackLink, useFullBleed, useTopTitle } from "@/components/admin/AdminLayout";
 import DayHeads from "@/components/admin/DayHeads";
 import DayCuttingDialog from "@/components/admin/DayCuttingDialog";
-import RecipeCuttingReferences from "@/components/admin/RecipeCuttingReferences";
+import RecipeStageReferences from "@/components/admin/RecipeStageReferences";
 import DragGhost from "@/components/admin/DragGhost";
 import FirstRunCallout from "@/components/admin/FirstRunCallout";
 import MoveToDayMenu from "@/components/admin/MoveToDayMenu";
@@ -97,6 +97,7 @@ interface Group {
 
 interface TaskDialogState {
   mode: "create" | "edit";
+  cooking?: boolean;
   eventId: string;
   taskId?: string;
   initial: TaskDialogValue;
@@ -253,7 +254,8 @@ export default function Day() {
   const personne = searchParams.get("personne") ?? "";
   const modeParam = searchParams.get("mode");
   const hideDone = searchParams.get("masquer") === "faites";
-  const cuttingView = searchParams.get("vue") === "decoupes";
+  const viewParam = searchParams.get("vue");
+  const view = viewParam === "decoupes" || viewParam === "cuissons" ? viewParam : "planning";
   const mode: Mode = isMode(modeParam) && (modeParam !== "personne" || activePeople.length > 0) ? modeParam : "evenement";
 
   const [busy, setBusy] = useState(false);
@@ -289,10 +291,10 @@ export default function Day() {
     if (personne) sp.set("personne", personne);
     if (mode !== "evenement") sp.set("mode", mode);
     if (hideDone) sp.set("masquer", "faites");
-    if (cuttingView) sp.set("vue", "decoupes");
+    if (view !== "planning") sp.set("vue", view);
     const s = sp.toString();
     return s ? `?${s}` : "";
-  }, [personne, mode, hideDone, cuttingView]);
+  }, [personne, mode, hideDone, view]);
   const dayUrl = useCallback((d: string) => `/jour/${d}${query}`, [query]);
   const setParam = (key: string, value: string | null) => {
     const sp = new URLSearchParams(searchParams);
@@ -333,8 +335,11 @@ export default function Day() {
   );
   const dayTasks = useMemo(() => prepTasksForDate(events, clientById, safeDate), [events, clientById, safeDate]);
   const allTasks = useMemo(() => dayTasks.filter((task) => !isMorningCuttingTask(task)), [dayTasks]);
-  const cuttingTasks = (personne ? filterByPerson(dayTasks, personne) : dayTasks).filter(isMorningCuttingTask);
-  const visibleCuttingTasks = (hideDone ? cuttingTasks.filter((task) => task.prepStatus !== "done") : cuttingTasks)
+  const personDayTasks = personne ? filterByPerson(dayTasks, personne) : dayTasks;
+  const cuttingTasks = personDayTasks.filter(isMorningCuttingTask);
+  const cookingTasks = personDayTasks.filter(isCookingTask);
+  const stageTasks = view === "cuissons" ? cookingTasks : cuttingTasks;
+  const visibleStageTasks = (hideDone ? stageTasks.filter((task) => task.prepStatus !== "done") : [...stageTasks])
     .sort((a, b) => (a.scheduledStart ?? "").localeCompare(b.scheduledStart ?? ""));
   const allItems = useMemo<DayItem[]>(() => [...allLines, ...allTasks], [allLines, allTasks]);
   // Recipe lines only, for the ?done= notice.
@@ -600,6 +605,9 @@ export default function Day() {
   const openCreateTask = () => {
     setTaskDialog({ mode: "create", eventId: defaultEventId, initial: { label: "", date: safeDate, eventId: defaultEventId, assignedTo: [], notes: "" } });
   };
+  const openCreateCookingTask = () => {
+    setTaskDialog({ mode: "create", eventId: defaultEventId, cooking: true, initial: { label: "", date: safeDate, eventId: defaultEventId, assignedTo: [], notes: "", morningCutting: false } });
+  };
   const openAddStep = (eventId: string, lineId: string) => {
     setTaskDialog({ mode: "create", eventId, initial: { label: "", date: safeDate, eventId, assignedTo: [], notes: "", recipeLineId: lineId } });
   };
@@ -619,7 +627,7 @@ export default function Day() {
       if (taskDialog.mode === "create") {
         await addTask(eventId, {
           ...(value.recipeLineId ? { recipeLineId: value.recipeLineId, ...(taskDialog.initial.recipeLineId ? { isPreparationStep: true } : {}) } : {}),
-          label: value.label,
+          label: taskDialog.cooking && !value.morningCutting && !isCookingTask(value) ? `${COOKING_TASK_PREFIX}${value.label}` : value.label,
           date: value.date,
           morningCutting: value.morningCutting,
           ...(value.assignedTo.length ? { assignedTo: value.assignedTo } : {}),
@@ -927,6 +935,7 @@ export default function Day() {
         onPriority={(p) => void setPriority(item, p)}
         displayLabel={(() => {
           if (isMorningCuttingTask(item)) return morningCuttingLabel(item.label);
+          if (item.label.startsWith(COOKING_TASK_PREFIX)) return item.label.slice(COOKING_TASK_PREFIX.length);
           const prefix = item.recipeId && recipeById.get(item.recipeId)?.name;
           return prefix && item.label.startsWith(`${prefix} · `) ? item.label.slice(prefix.length + 3) : item.label;
         })()}
@@ -1201,25 +1210,31 @@ export default function Day() {
         <h2 className="text-h3 print:text-h1">{title}</h2>
         {!loading && !error && (
           <ViewTabs aria-label="Planning du jour" className="no-print mt-3 border-b border-divider pb-2"
-            items={[{ key: "planning", label: "Planning" }, { key: "decoupes", label: MORNING_CUTTING_TITLE, count: cuttingTasks.length }]}
-            value={cuttingView ? "decoupes" : "planning"}
-            onChange={(key) => setParam("vue", key === "decoupes" ? key : null)} />
+            items={[{ key: "planning", label: "Planning" }, { key: "decoupes", label: MORNING_CUTTING_TITLE, count: cuttingTasks.length }, { key: "cuissons", label: "Cuissons", count: cookingTasks.length }]}
+            value={view}
+            onChange={(key) => setParam("vue", key === "planning" ? null : key)} />
         )}
-        {cuttingView ? (
-          <section aria-label={MORNING_CUTTING_TITLE} className="mt-4">
+        {view !== "planning" ? (
+          <section aria-label={view === "cuissons" ? "Cuissons" : MORNING_CUTTING_TITLE} className="mt-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-h3">{MORNING_CUTTING_TITLE}</h3>
+              <h3 className="text-h3">{view === "cuissons" ? "Cuissons" : MORNING_CUTTING_TITLE}</h3>
               {showAddTask && <div className="no-print flex flex-wrap gap-1">
+                {view === "cuissons" ? (
+                  <Button variant="ghost" size="sm" icon={<Plus />} onClick={openCreateCookingTask}>Tâche de cuisson</Button>
+                ) : <>
                 <Button variant="ghost" size="sm" icon={<Carrot />} onClick={() => setCuttingOpen(true)}>Regrouper un légume</Button>
                 <Button variant="ghost" size="sm" icon={<Plus />} onClick={() => setTaskDialog({ mode: "create", eventId: defaultEventId, initial: { label: "", date: safeDate, eventId: defaultEventId, assignedTo: [], notes: "", morningCutting: true } })}>Tâche de découpe</Button>
+                </>}
               </div>}
             </div>
             {loading ? <p className="mt-3 text-muted-foreground">Chargement…</p> : !error && (
               <>
-                {visibleCuttingTasks.length > 0
-                  ? <ul className="mt-2">{visibleCuttingTasks.map((task) => renderItem(task, task.eventName, !personne))}</ul>
-                  : <p className="mt-3 text-sm text-muted-foreground">{cuttingTasks.length ? "Toutes les tâches de découpe sont terminées." : "Aucune tâche de découpe planifiée ce jour."}</p>}
-                <RecipeCuttingReferences lines={lines} recipes={recipeById} from={here} />
+                {visibleStageTasks.length > 0
+                  ? <ul className="mt-2">{visibleStageTasks.map((task) => renderItem(task, task.eventName, !personne))}</ul>
+                  : <p className="mt-3 text-sm text-muted-foreground">{view === "cuissons"
+                    ? (stageTasks.length ? "Toutes les tâches de cuisson sont terminées." : "Aucune tâche de cuisson planifiée ce jour.")
+                    : (stageTasks.length ? "Toutes les tâches de découpe sont terminées." : "Aucune tâche de découpe planifiée ce jour.")}</p>}
+                <RecipeStageReferences lines={lines} recipes={recipeById} from={here} kind={view === "cuissons" ? "cooking" : "cutting"} />
               </>
             )}
           </section>
@@ -1367,6 +1382,7 @@ export default function Day() {
         open={taskDialog !== null}
         onClose={() => setTaskDialog(null)}
         mode={taskDialog?.mode ?? "create"}
+        labelLimit={taskDialog?.cooking ? 120 - COOKING_TASK_PREFIX.length : undefined}
         initial={taskDialog?.initial ?? EMPTY_TASK}
         events={dialogEvents}
         people={people}

@@ -118,7 +118,7 @@ import { PREP_STATUS_OPTIONS } from "@/components/ui/StatusControl";
 import LedgerEntryForm from "@/components/comptes/LedgerEntryForm";
 import PersonChips, { PersonChip } from "@/components/admin/PersonChips";
 import PrepPriorityButton from "@/components/admin/PrepPriority";
-import RecipeCuttingReferences from "@/components/admin/RecipeCuttingReferences";
+import RecipeStageReferences from "@/components/admin/RecipeStageReferences";
 import PersonPicker from "@/components/admin/PersonPicker";
 import NewClientDialog from "@/components/admin/NewClientDialog";
 import TaskDialog, { type TaskDialogValue } from "@/components/admin/TaskDialog";
@@ -1581,7 +1581,7 @@ export default function EventDetail() {
                 {dailyTasks.sort((a, b) => (a.scheduledStart ?? "").localeCompare(b.scheduledStart ?? "")).map(renderTask)}
               </section>
             ))}
-            <RecipeCuttingReferences lines={event.recipes.map((line) => ({
+            <RecipeStageReferences lines={event.recipes.map((line) => ({
               ...line, eventId: event.eventId, dateLabel: longDayLabel(line.prepDate ?? event.date),
             }))} recipes={recipeById} from={location.pathname + location.search} />
           </>

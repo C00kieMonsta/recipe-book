@@ -10,6 +10,7 @@ export interface TaskDialogValue { label: string; date: string; eventId: string;
 
 export interface TaskDialogProps {
   open: boolean;
+  labelLimit?: number;
   onClose: () => void;
   mode: "create" | "edit";
   initial: TaskDialogValue;
@@ -48,7 +49,7 @@ export default function TaskDialog(props: TaskDialogProps) {
   return <TaskForm {...props} />;
 }
 
-function TaskForm({ onClose, mode, initial, events, people, onSubmit, onDelete }: TaskDialogProps) {
+function TaskForm({ onClose, mode, initial, events, people, onSubmit, onDelete, labelLimit = 120 }: TaskDialogProps) {
   const [label, setLabel] = useState(() => morningCuttingLabel(initial.label));
   const [cutting, setCutting] = useState(() => initial.morningCutting ?? (morningCuttingLabel(initial.label) !== initial.label ? true : undefined));
   const [date, setDate] = useState(initial.date);
@@ -130,7 +131,7 @@ function TaskForm({ onClose, mode, initial, events, people, onSubmit, onDelete }
             <input
               ref={labelInput}
               id="task-label"
-              maxLength={120}
+              maxLength={labelLimit}
               className="input-field"
               autoFocus
               placeholder="Cuire les sablés"
