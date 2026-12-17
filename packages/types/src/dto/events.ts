@@ -39,6 +39,7 @@ export const eventTaskSchema = z
     recipeId: z.string().min(1).optional(),
     preparationId: z.string().min(1).optional(),
     isPreparationStep: z.boolean().optional(),
+    morningCutting: z.boolean().optional(),
   })
   .strict();
 export type EventTaskRequest = z.infer<typeof eventTaskSchema>;

@@ -359,6 +359,7 @@ export interface PrepLine {
 export interface PrepTask {
   availabilityInherited?: boolean;
   isPreparationStep?: boolean;
+  morningCutting?: boolean;
   recipeLineId?: string;
   recipeId?: string;
   preparationId?: string;
@@ -472,6 +473,7 @@ function toPrepTask(event: AppEvent, task: EventTask, clientById: ClientLookup):
     recipeId: task.recipeId,
     preparationId: task.preparationId,
     isPreparationStep: task.isPreparationStep,
+    ...(task.morningCutting !== undefined ? { morningCutting: task.morningCutting } : {}),
     ...stepAvailability(task, line),
     label: task.label,
     prepStatus: task.prepStatus ?? "todo",

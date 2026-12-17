@@ -8,6 +8,7 @@ type Batch = {
   recipeId: string;
   portions: number;
   eventName?: string;
+  blocked?: boolean;
 };
 
 interface Props {
@@ -32,7 +33,7 @@ export default function DayCuttingDialog({ lines, recipes, recipeById, ingredien
   const [manual, setManual] = useState<Batch[]>([]);
   const [recipeId, setRecipeId] = useState("");
   const [portions, setPortions] = useState("");
-  const [excluded, setExcluded] = useState<string[]>([]);
+  const [selection, setSelection] = useState<Record<string, boolean>>({});
   const [overrides, setOverrides] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -40,8 +41,14 @@ export default function DayCuttingDialog({ lines, recipes, recipeById, ingredien
   const id = useId();
 
   const batches: Batch[] = [
-    ...lines.filter((line) => line.prepStatus !== "done" && line.availability !== "ready" && line.availability !== "blocked")
-      .map((line) => ({ key: `${line.eventId}:${line.lineId}`, recipeId: line.recipeId, portions: line.portions, eventName: line.eventName })),
+    ...lines.filter((line) => line.prepStatus !== "done")
+      .map((line) => ({
+        key: `${line.eventId}:${line.lineId}`,
+        recipeId: line.recipeId,
+        portions: line.portions,
+        eventName: line.eventName,
+        blocked: line.availability === "blocked",
+      })),
     ...manual,
   ];
   const knownIngredients = new Set(batches.flatMap((batch) => recipeById.get(batch.recipeId)?.ingredients.map((line) => line.ingredientId) ?? []));
@@ -62,7 +69,8 @@ export default function DayCuttingDialog({ lines, recipes, recipeById, ingredien
   const units = [...new Set(matching.map((line) => line.unit))];
   const unit = units.includes(unitChoice) ? unitChoice : units[0];
   const rows = matching.filter((line) => line.unit === unit);
-  const selected = rows.filter((line) => !excluded.includes(line.key)).map((line) => ({
+  const isSelected = (line: Batch) => selection[line.key] ?? !line.blocked;
+  const selected = rows.filter(isSelected).map((line) => ({
     ...line,
     qty: overrides[line.key] === undefined ? line.qty : Number(overrides[line.key].trim().replace(",", ".")),
   }));
@@ -71,12 +79,12 @@ export default function DayCuttingDialog({ lines, recipes, recipeById, ingredien
   const ingredient = ingredientById.get(ingredientId);
   const label = ingredient && unit && cut.trim() && !invalidQuantity && total > 0
     ? `${cut.trim()} · ${ingredient.name} · ${displayQty(total, unit)}` : "";
-  const notes = selected.map((line) => `${displayQty(line.qty, line.unit)} — ${line.name} (${line.portions} portions${line.eventName ? `, ${line.eventName}` : ""})`).join("\n");
+  const notes = selected.map((line) => `- ${displayQty(line.qty, line.unit)} pour ${line.name} (${line.portions} portions${line.eventName ? `, ${line.eventName}` : ""})`).join("\n");
 
   const changeIngredient = (value: string) => {
     setIngredientId(value);
     setUnitChoice("");
-    setExcluded([]);
+    setSelection({});
     setOverrides({});
     setError("");
   };
@@ -150,13 +158,13 @@ export default function DayCuttingDialog({ lines, recipes, recipeById, ingredien
           <ul className="divide-y divide-divider">
             {rows.map((line) => <li key={line.key} className="flex items-center gap-2 py-2">
               <label className="flex min-w-0 flex-1 items-start gap-2">
-                <input type="checkbox" className="mt-1" checked={!excluded.includes(line.key)} onChange={(event) => {
+                <input type="checkbox" className="mt-1" checked={isSelected(line)} onChange={(event) => {
                   const checked = event.target.checked;
-                  setExcluded((previous) => checked ? previous.filter((key) => key !== line.key) : [...previous, line.key]);
+                  setSelection((previous) => ({ ...previous, [line.key]: checked }));
                 }} />
-                <span>{line.name}<span className="block text-muted-foreground">{line.portions} portions{line.eventName ? ` · ${line.eventName}` : ""}</span></span>
+                <span>{line.name}<span className="block text-muted-foreground">{line.portions} portions{line.eventName ? ` · ${line.eventName}` : ""}{line.blocked ? " · Ingrédients à vérifier" : ""}</span></span>
               </label>
-              <input className="input-field w-24" inputMode="decimal" aria-label={`Quantité pour ${line.name}`} disabled={excluded.includes(line.key)}
+              <input className="input-field w-24" inputMode="decimal" aria-label={`Quantité pour ${line.name}`} disabled={!isSelected(line)}
                 value={overrides[line.key] ?? quantity.format(line.qty).replace(/[\s\u202f]/g, "")}
                 onChange={(event) => setOverrides({ ...overrides, [line.key]: event.target.value })} />
               <span>{line.unit}</span>

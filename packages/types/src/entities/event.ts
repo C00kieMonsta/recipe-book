@@ -93,6 +93,8 @@ export interface EventTask {
   preparationId?: string;
   // A manually planned stage replaces the parent card in the work plan, like a template stage.
   isPreparationStep?: boolean;
+  // Explicit choice for the day's cutting view. Older tasks can still be recognized by their label.
+  morningCutting?: boolean;
 }
 
 export type ExtraCostKind =

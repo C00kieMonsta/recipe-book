@@ -118,6 +118,7 @@ import { PREP_STATUS_OPTIONS } from "@/components/ui/StatusControl";
 import LedgerEntryForm from "@/components/comptes/LedgerEntryForm";
 import PersonChips, { PersonChip } from "@/components/admin/PersonChips";
 import PrepPriorityButton from "@/components/admin/PrepPriority";
+import RecipeCuttingReferences from "@/components/admin/RecipeCuttingReferences";
 import PersonPicker from "@/components/admin/PersonPicker";
 import NewClientDialog from "@/components/admin/NewClientDialog";
 import TaskDialog, { type TaskDialogValue } from "@/components/admin/TaskDialog";
@@ -616,19 +617,20 @@ export default function EventDetail() {
   const patchTask = (taskId: string, patch: PatchEventTaskRequest) => runLines(api.events.tasks.patch(id, taskId, patch));
 
   const openTaskCreate = () =>
-    setTaskDialog({ mode: "create", initial: { label: "", date: event.date, eventId: event.eventId, assignedTo: [], notes: "" } });
+    setTaskDialog({ mode: "create", initial: { label: "", date: event.date, eventId: event.eventId, assignedTo: [], notes: "", morningCutting: cuttingView || undefined } });
   const openTaskEdit = (task: EventTask) =>
-    setTaskDialog({ mode: "edit", taskId: task.taskId, initial: { label: task.label, date: task.date, eventId: event.eventId, assignedTo: task.assignedTo ?? [], notes: task.notes ?? "", recipeLineId: task.recipeLineId ?? null } });
+    setTaskDialog({ mode: "edit", taskId: task.taskId, initial: { label: task.label, date: task.date, eventId: event.eventId, assignedTo: task.assignedTo ?? [], notes: task.notes ?? "", recipeLineId: task.recipeLineId ?? null, morningCutting: task.morningCutting } });
 
   const submitTask = async (v: TaskDialogValue) => {
     if (taskDialog?.mode === "edit" && taskDialog.taskId) {
-      await runTask(api.events.tasks.patch(id, taskDialog.taskId, { label: v.label, date: v.date, notes: v.notes, assignedTo: v.assignedTo, recipeLineId: v.recipeLineId }), "Tâche enregistrée");
+      await runTask(api.events.tasks.patch(id, taskDialog.taskId, { label: v.label, date: v.date, notes: v.notes, assignedTo: v.assignedTo, recipeLineId: v.recipeLineId, morningCutting: v.morningCutting }), "Tâche enregistrée");
       return;
     }
     await runTask(api.events.tasks.add(id, {
       ...(v.recipeLineId ? { recipeLineId: v.recipeLineId } : {}),
       label: v.label,
       date: v.date,
+      morningCutting: v.morningCutting,
       ...(v.notes ? { notes: v.notes } : {}),
       ...(v.assignedTo.length ? { assignedTo: v.assignedTo } : {}),
     }), "Tâche ajoutée");
@@ -1556,7 +1558,10 @@ export default function EventDetail() {
         title={cuttingView ? MORNING_CUTTING_TITLE : "Tâches"}
         meta={cuttingView ? plural(cuttingTasks.length, "découpe") : plural(unlinkedTasks.length, "tâche")}
         action={cuttingView
-          ? <Button variant="ghost" size="sm" as={Link} to={`/jour/${todayIso()}?vue=decoupes`}>Ouvrir la vue Jour</Button>
+          ? <span className="flex flex-wrap gap-1">
+            <Button variant="ghost" size="sm" as={Link} to={`/jour/${todayIso()}?vue=decoupes`}>Ouvrir la vue Jour</Button>
+            <Button variant="ghost" size="sm" icon={<Plus />} onClick={openTaskCreate}>Tâche de découpe</Button>
+          </span>
           : <Button variant="ghost" size="sm" icon={<Plus />} onClick={openTaskCreate}>Tâche</Button>}
       >
         <ViewTabs aria-label="Tâches de production" className="mb-3 border-b border-divider pb-2"
@@ -1568,13 +1573,18 @@ export default function EventDetail() {
             setSearchParams(next, { replace: true });
           }} />
         {cuttingView ? (
-          cuttingTasks.length === 0 ? <p className="text-sm text-muted-foreground">Aucune découpe planifiée.</p> :
+          <>
+            {cuttingTasks.length === 0 ? <p className="text-sm text-muted-foreground">Aucune tâche de découpe planifiée.</p> :
             [...cuttingByDay].sort(([a], [b]) => a.localeCompare(b)).map(([date, dailyTasks]) => (
               <section key={date} className="mb-4">
                 <h3 className="mb-1 font-semibold">{longDayLabel(date)}</h3>
                 {dailyTasks.sort((a, b) => (a.scheduledStart ?? "").localeCompare(b.scheduledStart ?? "")).map(renderTask)}
               </section>
-            ))
+            ))}
+            <RecipeCuttingReferences lines={event.recipes.map((line) => ({
+              ...line, eventId: event.eventId, dateLabel: longDayLabel(line.prepDate ?? event.date),
+            }))} recipes={recipeById} from={location.pathname + location.search} />
+          </>
         ) : unlinkedTasks.length === 0 ? (
           <p className="text-sm text-muted-foreground">Aucune tâche. Ajoutez une préparation et reliez-la à une recette si nécessaire.</p>
         ) : (

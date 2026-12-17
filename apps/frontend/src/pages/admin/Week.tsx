@@ -422,7 +422,7 @@ export default function Week() {
       mode: "edit",
       eventId: ev.eventId,
       taskId: task.taskId,
-      initial: { label: task.label, date: task.date, eventId: ev.eventId, assignedTo: task.assignedTo ?? [], notes: task.notes ?? "", recipeLineId: task.recipeLineId ?? null },
+      initial: { label: task.label, date: task.date, eventId: ev.eventId, assignedTo: task.assignedTo ?? [], notes: task.notes ?? "", recipeLineId: task.recipeLineId ?? null, morningCutting: task.morningCutting },
     });
   };
 
@@ -431,13 +431,13 @@ export default function Week() {
     if (!td) return;
     try {
       if (td.mode === "create") {
-        await addTask(value.eventId, { label: value.label, date: value.date, assignedTo: value.assignedTo, ...(value.recipeLineId ? { recipeLineId: value.recipeLineId } : {}), ...(value.notes ? { notes: value.notes } : {}) });
+        await addTask(value.eventId, { label: value.label, date: value.date, assignedTo: value.assignedTo, morningCutting: value.morningCutting, ...(value.recipeLineId ? { recipeLineId: value.recipeLineId } : {}), ...(value.notes ? { notes: value.notes } : {}) });
         toast({ title: "Tâche ajoutée" });
       } else if (value.eventId === td.eventId && td.taskId) {
-        await patchTask(td.eventId, td.taskId, { label: value.label, date: value.date, assignedTo: value.assignedTo, notes: value.notes, recipeLineId: value.recipeLineId });
+        await patchTask(td.eventId, td.taskId, { label: value.label, date: value.date, assignedTo: value.assignedTo, notes: value.notes, recipeLineId: value.recipeLineId, morningCutting: value.morningCutting });
         toast({ title: "Tâche enregistrée" });
       } else if (td.taskId) {
-        const result = await api.events.tasks.transfer(td.eventId, td.taskId, value.eventId, { label: value.label, date: value.date, assignedTo: value.assignedTo, notes: value.notes, recipeLineId: value.recipeLineId });
+        const result = await api.events.tasks.transfer(td.eventId, td.taskId, value.eventId, { label: value.label, date: value.date, assignedTo: value.assignedTo, notes: value.notes, recipeLineId: value.recipeLineId, morningCutting: value.morningCutting });
         replaceEvent(result.source);
         replaceEvent(result.target);
         toast({ title: "Tâche enregistrée" });

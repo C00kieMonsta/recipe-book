@@ -3,9 +3,10 @@ import type { Person } from "@packages/types";
 import Button from "@/components/ui/Button";
 import Dialog from "@/components/ui/Dialog";
 import FieldLabel from "@/components/ui/FieldLabel";
+import { isMorningCuttingTask, morningCuttingLabel } from "@/lib/tasks";
 import { PersonChip } from "./PersonChips";
 
-export interface TaskDialogValue { label: string; date: string; eventId: string; assignedTo: string[]; notes: string; recipeLineId?: string | null }
+export interface TaskDialogValue { label: string; date: string; eventId: string; assignedTo: string[]; notes: string; recipeLineId?: string | null; morningCutting?: boolean }
 
 export interface TaskDialogProps {
   open: boolean;
@@ -23,6 +24,23 @@ export interface TaskDialogProps {
 
 const PERSON_TOGGLE = "inline-flex h-8 items-center gap-1.5 rounded-sm pl-1 pr-2.5 text-sm shadow-outline hover:bg-hover touch:h-11 touch:text-base";
 const PERSON_ON = "bg-selected text-primary shadow-[0_0_0_1px_rgba(35,131,226,0.35)] hover:bg-selected";
+const NOTE_LIMIT = 500;
+const NOTE_LAYOUT = "px-2 py-1.5 text-sm leading-normal whitespace-pre-wrap [overflow-wrap:anywhere] touch:text-base";
+const RECIPE_URL = /^https?:\/\/[^\s/]+\/recipes\/[0-9a-f-]{36}$/i;
+
+function splitTaskNotes(notes: string) {
+  const lines = notes.trimEnd().split(/\r?\n/);
+  const references: { label?: string; url: string }[] = [];
+  let end = lines.length;
+  while (end > 0) {
+    const parts = lines[end - 1].split(" · ").map((part) => part.trim());
+    const label = RECIPE_URL.test(parts[0]) ? undefined : parts.shift();
+    if (!parts.length || parts.some((part) => !RECIPE_URL.test(part))) break;
+    references.unshift(...parts.map((url) => ({ label: parts.length === 1 ? label : undefined, url })));
+    end--;
+  }
+  return { text: lines.slice(0, end).join("\n").trimEnd(), links: lines.slice(end).join("\n"), references };
+}
 
 export default function TaskDialog(props: TaskDialogProps) {
   // The form mounts fresh on every open so its state starts from `initial`.
@@ -31,12 +49,14 @@ export default function TaskDialog(props: TaskDialogProps) {
 }
 
 function TaskForm({ onClose, mode, initial, events, people, onSubmit, onDelete }: TaskDialogProps) {
-  const [label, setLabel] = useState(initial.label);
+  const [label, setLabel] = useState(() => morningCuttingLabel(initial.label));
+  const [cutting, setCutting] = useState(() => initial.morningCutting ?? (morningCuttingLabel(initial.label) !== initial.label ? true : undefined));
   const [date, setDate] = useState(initial.date);
   const [eventId, setEventId] = useState(() => (events.some((ev) => ev.eventId === initial.eventId) || events.length === 0 ? initial.eventId : events[0].eventId));
   const [recipeLineId, setRecipeLineId] = useState(initial.recipeLineId ?? "");
   const [assignedTo, setAssignedTo] = useState<string[]>(initial.assignedTo);
-  const [notes, setNotes] = useState(initial.notes);
+  const [{ text: initialNote, links, references }] = useState(() => splitTaskNotes(initial.notes));
+  const [notes, setNotes] = useState(initialNote);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const labelInput = useRef<HTMLInputElement>(null);
@@ -46,13 +66,14 @@ function TaskForm({ onClose, mode, initial, events, people, onSubmit, onDelete }
 
   const active = people.filter((p) => p.active);
   const trimmed = label.trim();
+  const morningCutting = cutting ?? isMorningCuttingTask({ label: trimmed });
   const canSubmit = trimmed.length > 0 && date.length > 0 && !busy;
 
   const submit = async () => {
     if (!canSubmit) return;
     setBusy(true);
     try {
-      await onSubmit({ label: trimmed, date, eventId, assignedTo, notes: notes.trim(), recipeLineId: recipeLineId || null });
+      await onSubmit({ label: trimmed, date, eventId, assignedTo, notes: [notes.trim(), links].filter(Boolean).join("\n"), recipeLineId: recipeLineId || null, morningCutting });
       onClose();
     } catch {
       setBusy(false);
@@ -119,9 +140,29 @@ function TaskForm({ onClose, mode, initial, events, people, onSubmit, onDelete }
             />
           </div>
           <div>
+            <FieldLabel htmlFor="task-notes">{morningCutting ? "Découpes à faire" : "Note"}</FieldLabel>
+            <div className="relative">
+              {/* Match the editor's wrapping so the form grows with every visible line. */}
+              <div aria-hidden="true" className={`invisible min-h-20 ${NOTE_LAYOUT}`}>{notes}{" "}</div>
+              <textarea
+                id="task-notes"
+                maxLength={links ? Math.max(0, NOTE_LIMIT - links.length - 1) : NOTE_LIMIT}
+                rows={2}
+                className={`input-field absolute inset-0 !h-full resize-none overflow-hidden ${NOTE_LAYOUT}`}
+                placeholder={morningCutting ? "- 560 g en dés pour les gambas\n- 2,1 kg à confire pour la biche" : undefined}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+              />
+            </div>
+          </div>
+          <div>
             <FieldLabel htmlFor="task-date">Quel jour</FieldLabel>
             <input id="task-date" className="input-field" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
           </div>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={morningCutting} onChange={(event) => setCutting(event.target.checked)} />
+            Mise en place du matin et découpe
+          </label>
           {events.length > 0 && (
             <div>
               <FieldLabel htmlFor="task-event">Pour quel événement</FieldLabel>
@@ -139,6 +180,18 @@ function TaskForm({ onClose, mode, initial, events, people, onSubmit, onDelete }
               {(events.find((event) => event.eventId === eventId)?.recipes ?? []).map((recipe) => <option key={recipe.lineId} value={recipe.lineId}>{recipe.name}</option>)}
             </select>
           </div>
+          {references.length > 0 && (
+            <details className="text-sm text-muted-foreground">
+              <summary className="cursor-pointer">Liens vers les recettes ({references.length})</summary>
+              <ul className="ml-4 mt-2 space-y-1">
+                {references.map(({ label, url }, index) => (
+                  <li key={`${url}:${index}`}>
+                    <a className="text-primary underline" href={url} target="_blank" rel="noreferrer">{label || `Ouvrir la recette ${index + 1}`}</a>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
           {active.length > 0 && (
             <div>
               <FieldLabel>Qui</FieldLabel>
@@ -162,10 +215,6 @@ function TaskForm({ onClose, mode, initial, events, people, onSubmit, onDelete }
               <p className="mt-1 text-caption text-muted-foreground">Sans choix, la tâche suit l'équipe de l'événement.</p>
             </div>
           )}
-          <div>
-            <FieldLabel htmlFor="task-notes">Note</FieldLabel>
-            <textarea id="task-notes" maxLength={500} className="input-field" value={notes} onChange={(e) => setNotes(e.target.value)} />
-          </div>
           <p className="text-caption text-muted-foreground">Une tâche ne compte ni dans le coût ni dans les courses.</p>
         </form>
       </Dialog>

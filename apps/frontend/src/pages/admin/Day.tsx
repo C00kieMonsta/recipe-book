@@ -23,6 +23,7 @@ import { clearMiseEnPlace } from "@/hooks/use-mise-en-place";
 import { useBackLink, useFullBleed, useTopTitle } from "@/components/admin/AdminLayout";
 import DayHeads from "@/components/admin/DayHeads";
 import DayCuttingDialog from "@/components/admin/DayCuttingDialog";
+import RecipeCuttingReferences from "@/components/admin/RecipeCuttingReferences";
 import DragGhost from "@/components/admin/DragGhost";
 import FirstRunCallout from "@/components/admin/FirstRunCallout";
 import MoveToDayMenu from "@/components/admin/MoveToDayMenu";
@@ -607,7 +608,7 @@ export default function Day() {
       mode: "edit",
       eventId: task.eventId,
       taskId: task.taskId,
-      initial: { label: task.label, date: task.date, eventId: task.eventId, assignedTo: task.ownAssignment ? task.assignedTo : [], notes: task.notes ?? "", recipeLineId: task.recipeLineId ?? null },
+      initial: { label: task.label, date: task.date, eventId: task.eventId, assignedTo: task.ownAssignment ? task.assignedTo : [], notes: task.notes ?? "", recipeLineId: task.recipeLineId ?? null, morningCutting: task.morningCutting },
     });
   };
 
@@ -620,12 +621,13 @@ export default function Day() {
           ...(value.recipeLineId ? { recipeLineId: value.recipeLineId, ...(taskDialog.initial.recipeLineId ? { isPreparationStep: true } : {}) } : {}),
           label: value.label,
           date: value.date,
+          morningCutting: value.morningCutting,
           ...(value.assignedTo.length ? { assignedTo: value.assignedTo } : {}),
           ...(value.notes ? { notes: value.notes } : {}),
         });
         toast({ title: taskDialog.initial.recipeLineId ? "Étape ajoutée" : "Tâche ajoutée" });
       } else if (taskDialog.taskId) {
-        const patch = { label: value.label, date: value.date, assignedTo: value.assignedTo, notes: value.notes, recipeLineId: value.recipeLineId };
+        const patch = { label: value.label, date: value.date, assignedTo: value.assignedTo, notes: value.notes, recipeLineId: value.recipeLineId, morningCutting: value.morningCutting };
         if (eventId === taskDialog.eventId) await patchTask(eventId, taskDialog.taskId, patch);
         else {
           const result = await api.events.tasks.transfer(taskDialog.eventId, taskDialog.taskId, eventId, patch);
@@ -1207,12 +1209,18 @@ export default function Day() {
           <section aria-label={MORNING_CUTTING_TITLE} className="mt-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-h3">{MORNING_CUTTING_TITLE}</h3>
-              {showAddTask && <Button variant="ghost" size="sm" icon={<Carrot />} className="no-print" onClick={() => setCuttingOpen(true)}>Ajouter une découpe</Button>}
+              {showAddTask && <div className="no-print flex flex-wrap gap-1">
+                <Button variant="ghost" size="sm" icon={<Carrot />} onClick={() => setCuttingOpen(true)}>Regrouper un légume</Button>
+                <Button variant="ghost" size="sm" icon={<Plus />} onClick={() => setTaskDialog({ mode: "create", eventId: defaultEventId, initial: { label: "", date: safeDate, eventId: defaultEventId, assignedTo: [], notes: "", morningCutting: true } })}>Tâche de découpe</Button>
+              </div>}
             </div>
             {loading ? <p className="mt-3 text-muted-foreground">Chargement…</p> : !error && (
-              visibleCuttingTasks.length > 0
-                ? <ul className="mt-2">{visibleCuttingTasks.map((task) => renderItem(task, "", !personne))}</ul>
-                : <p className="mt-3 text-sm text-muted-foreground">{cuttingTasks.length ? "Toutes les découpes sont terminées." : "Aucune découpe prévue ce jour."}</p>
+              <>
+                {visibleCuttingTasks.length > 0
+                  ? <ul className="mt-2">{visibleCuttingTasks.map((task) => renderItem(task, task.eventName, !personne))}</ul>
+                  : <p className="mt-3 text-sm text-muted-foreground">{cuttingTasks.length ? "Toutes les tâches de découpe sont terminées." : "Aucune tâche de découpe planifiée ce jour."}</p>}
+                <RecipeCuttingReferences lines={lines} recipes={recipeById} from={here} />
+              </>
             )}
           </section>
         ) : <>
@@ -1383,7 +1391,7 @@ export default function Day() {
             if (event.tasks?.some((task) => task.date === safeDate && task.label === title)) {
               throw new Error("Une découpe identique figure déjà sur ce planning.");
             }
-            await addTask(eventId, { label: title, date: safeDate, notes, prepStatus: "todo" });
+            await addTask(eventId, { label: title, date: safeDate, notes, prepStatus: "todo", morningCutting: true });
             setParam("vue", "decoupes");
             toast({ title: "Découpe ajoutée au planning" });
           }}
