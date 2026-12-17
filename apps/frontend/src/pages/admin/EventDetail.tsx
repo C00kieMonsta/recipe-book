@@ -1166,9 +1166,6 @@ export default function EventDetail() {
               ? ` (${task.scheduledStart} à ${task.scheduledEnd})`
               : ""}
           </button>
-          {task.notes && (
-            <span className="block text-sm text-muted-foreground md:inline"><span className="hidden md:inline"> · </span>{task.notes}</span>
-          )}
           <Tag colour="gray" className="mt-0.5 md:hidden" title={`Le ${dayPhrase(task.date)}`}>{shortDayLabel(task.date)}</Tag>
         </div>
         <Tag colour="gray" className="hidden shrink-0 md:inline-flex" title={`Le ${dayPhrase(task.date)}`}>{shortDayLabel(task.date)}</Tag>

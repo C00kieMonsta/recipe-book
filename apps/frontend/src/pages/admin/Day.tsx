@@ -867,11 +867,12 @@ export default function Day() {
   // Second line of a row: the category in "Événement" mode, the event first elsewhere.
   const secondOf = (item: DayItem, byEvent: boolean): string => {
     if (item.kind === "task") {
-      return [byEvent ? (item.recipeLineId ? "Étape" : "Tâche") : `${item.clientName ?? item.eventName} · ${item.recipeLineId ? "étape" : "tâche"}`, item.notes].filter(Boolean).join(" · ");
+      const kind = item.recipeLineId ? "Étape" : "Tâche";
+      return byEvent ? kind : `${item.clientName ?? item.eventName} · ${kind.toLowerCase()}`;
     }
     const parts = byEvent
-      ? [item.course, item.notes]
-      : [item.clientName ?? item.eventName, item.moved ? `pour ${shortDayLabel(item.eventDate)}` : null, item.course, item.notes];
+      ? [item.course]
+      : [item.clientName ?? item.eventName, item.moved ? `pour ${shortDayLabel(item.eventDate)}` : null, item.course];
     return parts.filter(Boolean).join(" · ");
   };
 
