@@ -125,3 +125,12 @@ export function scaleStepSegments(step: string, ratio: number): { segments: Step
   }
   return { segments, changed };
 }
+
+// A changed instruction should open unchecked, even if it is at the same index.
+export function stepFingerprint(step: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < step.length; i++) {
+    hash = Math.imul(hash ^ step.charCodeAt(i), 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}

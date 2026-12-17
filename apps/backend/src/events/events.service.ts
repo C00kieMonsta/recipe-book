@@ -14,7 +14,7 @@ import type {
   PutEventLinesRequest,
   UpdateEventRequest,
 } from "@packages/types";
-import { ATTACHMENT_TYPES, MAX_ATTACHMENTS, hoursBetween, round2, recipePreparationTasks, shiftPrepDates, tasksOf } from "@packages/types";
+import { ATTACHMENT_TYPES, MAX_ATTACHMENTS, hoursBetween, round2, recipePreparationTasks, shiftPrepDates, stepFingerprint, tasksOf } from "@packages/types";
 import { DdbService, UpdateOptions } from "../shared/ddb.service";
 import { S3Service } from "../shared/s3.service";
 import { RecipesService } from "../recipes/recipes.service";
@@ -210,13 +210,27 @@ export class EventsService {
     });
   }
 
-  async patchLine(eventId: string, lineId: string, patch: PatchEventLineRequest): Promise<AppEvent> {
-    return this.withFreshEvent(eventId, (stored) => {
+  async patchLine(eventId: string, lineId: string, { preparationStep, ...patch }: PatchEventLineRequest): Promise<AppEvent> {
+    return this.withFreshEvent(eventId, async (stored) => {
       const index = stored.recipes.findIndex((l) => l.lineId === lineId);
       if (index === -1) throw new NotFoundException("Line not found");
-      const recipes = stored.recipes.map((l, i) =>
-        i === index ? { ...l, ...definedEntries(patch) } : l,
-      );
+      const current = stored.recipes[index];
+      const line = { ...current, ...definedEntries(patch) };
+      if (preparationStep) {
+        const { index: stepIndex, fingerprint, status } = preparationStep;
+        const recipe = await this.recipesService?.get(current.recipeId);
+        const step = recipe?.techniques[stepIndex];
+        if (typeof step !== "string" || stepFingerprint(step) !== fingerprint) {
+          throw new ConflictException("Recipe step changed");
+        }
+        const progress = { ...current.stepProgress };
+        if (status === "todo") delete progress[stepIndex];
+        else progress[stepIndex] = { fingerprint, status };
+        if (Object.keys(progress).length) line.stepProgress = progress;
+        else delete line.stepProgress;
+      }
+      const recipes: LooseLine[] = [...stored.recipes];
+      recipes[index] = line;
       return this.writeFields(stored, { recipes: normalizeLines(recipes, stored.date) });
     });
   }
@@ -481,7 +495,9 @@ export class EventsService {
     return incoming.map((l) => {
       const prev = l.lineId ? byId.get(l.lineId) : undefined;
       if (!prev) return { ...l, lineId: randomUUID() };
-      return { ...prev, ...definedEntries(l), lineId: prev.lineId };
+      const line = { ...prev, ...definedEntries(l), lineId: prev.lineId };
+      if (l.recipeId !== prev.recipeId) delete line.stepProgress;
+      return line;
     });
   }
 

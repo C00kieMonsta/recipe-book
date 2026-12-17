@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, NotFoundException } from "@nestjs/common";
 import type { AppEvent, Recipe } from "@packages/types";
+import { stepFingerprint } from "@packages/types";
 import { TransactWriteCommandInput } from "@aws-sdk/lib-dynamodb";
 import { DdbService, UpdateOptions } from "../shared/ddb.service";
 import type { S3Service } from "../shared/s3.service";
@@ -177,6 +178,7 @@ describe("EventsService", () => {
     s3 = new FakeS3();
     recipeCatalog = [];
     const recipes = {
+      get: async (id: string) => recipeCatalog.find((recipe) => recipe.recipeId === id) ?? null,
       getPreparationDefinitions: async (ids: string[]) => recipeCatalog.filter((recipe) => ids.includes(recipe.recipeId)),
     };
     service = new EventsService(ddb as unknown as DdbService, s3 as unknown as S3Service, recipes as unknown as RecipesService);
@@ -395,6 +397,29 @@ describe("EventsService", () => {
     it("patchLine merges the patch and keeps the rest", async () => {
       const event = await service.patchLine("e1", "b", { prepStatus: "doing", portions: 10 });
       expect(event.recipes[1]).toEqual({ lineId: "b", recipeId: "r2", portions: 10, notes: "spicy", prepStatus: "doing" });
+    });
+
+    it("keeps concurrent checklist updates on the same recipe line and rejects a changed instruction", async () => {
+      const techniques = ["Tailler les légumes", "Cuire les légumes"];
+      recipeCatalog = [{ ...prepRecipe("r1"), techniques }];
+      const first = { index: 0, fingerprint: stepFingerprint(techniques[0]), status: "done" } as const;
+      const second = { index: 1, fingerprint: stepFingerprint(techniques[1]), status: "doing" } as const;
+
+      await Promise.all([
+        service.patchLine("e1", "a", { preparationStep: first }),
+        service.patchLine("e1", "a", { preparationStep: second }),
+      ]);
+      const line = (await service.getOrFail("e1")).recipes[0];
+      expect(line.stepProgress).toEqual({
+        0: { fingerprint: first.fingerprint, status: "done" },
+        1: { fingerprint: second.fingerprint, status: "doing" },
+      });
+      expect(line).not.toHaveProperty("preparationStep");
+
+      const reset = await service.patchLine("e1", "a", { preparationStep: { ...first, status: "todo" } });
+      expect(reset.recipes[0].stepProgress).toEqual({ 1: { fingerprint: second.fingerprint, status: "doing" } });
+      recipeCatalog[0].techniques[1] = "Rôtir les légumes";
+      await expect(service.patchLine("e1", "a", { preparationStep: second })).rejects.toBeInstanceOf(ConflictException);
     });
 
     it("writeLines guards on the updatedAt it read and bumps it", async () => {

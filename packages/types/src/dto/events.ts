@@ -186,7 +186,14 @@ export type AddEventLineRequest = z.infer<typeof addEventLineSchema>;
 // prepDate accepts null so a client can clear it ("le jour même").
 export const patchEventLineSchema = eventRecipeLineSchema
   .omit({ lineId: true, recipeId: true })
-  .extend({ prepDate: isoDate.nullable().optional() })
+  .extend({
+    prepDate: isoDate.nullable().optional(),
+    preparationStep: z.object({
+      index: z.number().int().nonnegative(),
+      fingerprint: z.string().regex(/^[0-9a-f]{8}$/),
+      status: z.enum(["todo", "doing", "done"]),
+    }).strict().optional(),
+  })
   .partial()
   .strict();
 export type PatchEventLineRequest = z.infer<typeof patchEventLineSchema>;

@@ -2,9 +2,11 @@ import type { ReactNode } from "react";
 import type { Recipe, Ingredient } from "@packages/types";
 import { calcIngredientLineCost, calcRecipeCost, fmtQty, scaleQtyNumber, scaleStepSegments } from "@packages/types";
 import { fmt } from "@/lib/recipe-helpers";
+import { useRecipeStepProgress, type SharedStepProgress } from "@/hooks/use-recipe-step-progress";
 import Stepper from "./Stepper";
 import SectionToggle from "./SectionToggle";
 import Checkbox from "./Checkbox";
+import RecipeStepCheck from "./RecipeStepCheck";
 
 export interface RecipeReaderProps {
   recipe: Recipe;
@@ -16,6 +18,7 @@ export interface RecipeReaderProps {
   // Mise en place: ticked ingredient indexes and the toggle; without them the rows have no checkbox.
   ticks?: Set<number>;
   onTick?: (index: number) => void;
+  sharedStepProgress?: SharedStepProgress;
   // Extra sentence appended to the mise en place caption.
   tickHint?: string;
   // Scales the numbers written in the steps; off shows the base recipe text.
@@ -63,6 +66,7 @@ export default function RecipeReader({
   showCost = false,
   ticks,
   onTick,
+  sharedStepProgress,
   tickHint,
   scaleSteps = true,
   showBase = false,
@@ -73,6 +77,7 @@ export default function RecipeReader({
   const textSize = size === "xl" ? "text-lead" : "text-base";
   const totalCost = calcRecipeCost(recipe, ingredientById);
   const stepRatio = scaleSteps ? ratio : 1;
+  const steps = useRecipeStepProgress(recipe, sharedStepProgress);
 
   return (
     <div className={className}>
@@ -128,9 +133,10 @@ export default function RecipeReader({
             {recipe.techniques.map((step, i) => (
               <li key={i} className="flex gap-3 select-text">
                 <span className="w-6 shrink-0 text-right text-muted-foreground tabular-nums">{i + 1}</span>
-                <p className="min-w-0 flex-1 whitespace-pre-wrap">
-                  <StepText step={step} ratio={stepRatio} showBase={showBase} />
-                </p>
+                <div className="min-w-0 flex-1">
+                  <p className="whitespace-pre-wrap"><StepText step={step} ratio={stepRatio} showBase={showBase} /></p>
+                  <RecipeStepCheck index={i} status={steps.status(i)} disabled={steps.disabled} onAdvance={() => void steps.advance(i)} className="-ml-1.5" />
+                </div>
               </li>
             ))}
           </ol>

@@ -7,8 +7,10 @@ import { api } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
 import { useLocalStorage } from "@/hooks/use-local-storage";
 import { useMiseEnPlace } from "@/hooks/use-mise-en-place";
+import { useRecipeStepProgress } from "@/hooks/use-recipe-step-progress";
 import { Button, Checkbox, IconButton, Sheet, Stepper } from "@/components/ui";
 import { StepText } from "@/components/ui/RecipeReader";
+import RecipeStepCheck from "@/components/ui/RecipeStepCheck";
 
 const SWIPE_MIN_PX = 60;
 
@@ -94,6 +96,14 @@ export default function RecipeCook() {
   const goPrev = useCallback(() => setStep((s) => Math.max(s - 1, 0)), []);
 
   const line = lineId && event ? event.recipes.find((l) => l.lineId === lineId) : undefined;
+  const steps = useRecipeStepProgress(recipe, eventId && lineId ? {
+    key: lineId,
+    progress: line?.stepProgress,
+    save: line ? async (preparationStep) => {
+      const updated = await api.events.lines.patch(eventId, lineId, { preparationStep });
+      setEvent((current) => current?.eventId === updated.eventId && current.updatedAt <= updated.updatedAt ? updated : current);
+    } : undefined,
+  } : undefined);
   const exitTo = from ?? (eventId && lineId
     ? `/events/${eventId}/lines/${lineId}${personQuery}`
     : event
@@ -139,7 +149,7 @@ export default function RecipeCook() {
 
   const onTouchStart = (e: React.TouchEvent) => {
     const el = e.target as HTMLElement;
-    if (el.closest("textarea, input, select")) { touchStart.current = null; return; }
+    if (el.closest("textarea, input, select, button")) { touchStart.current = null; return; }
     const t = e.touches[0];
     touchStart.current = { x: t.clientX, y: t.clientY };
   };
@@ -161,7 +171,7 @@ export default function RecipeCook() {
     mep.toggle(i);
     if (first && eventId && lineId && line && (line.prepStatus ?? "todo") === "todo") {
       api.events.lines.patch(eventId, lineId, { prepStatus: "doing" })
-        .then((ev) => setEvent(ev))
+        .then((ev) => setEvent((current) => current?.eventId === ev.eventId && current.updatedAt <= ev.updatedAt ? ev : current))
         .catch(() => toast({ title: "Erreur lors de la mise à jour du statut", variant: "destructive" }));
     }
   };
@@ -262,6 +272,7 @@ export default function RecipeCook() {
                   <span className="mr-2 tabular-nums text-muted-foreground">{step + 1}.</span>
                   <StepText step={recipe.techniques[step]} ratio={stepRatio} />
                 </p>
+                <RecipeStepCheck index={step} status={steps.status(step)} disabled={steps.disabled} onAdvance={() => void steps.advance(step)} className="mt-1" />
                 {nextStep && (
                   <p className="mt-4 whitespace-pre-wrap text-base text-muted-foreground">
                     <span className="mr-1 tabular-nums">{step + 2}.</span>
@@ -286,6 +297,7 @@ export default function RecipeCook() {
                           <span className={`shrink-0 tabular-nums ${current ? "text-muted-foreground" : "pt-0.5"}`}>{i + 1}.</span>
                           <span className="min-w-0 flex-1 whitespace-pre-wrap"><StepText step={t} ratio={stepRatio} /></span>
                         </button>
+                        <RecipeStepCheck index={i} status={steps.status(i)} disabled={steps.disabled} onAdvance={() => void steps.advance(i)} className="ml-6 mt-1" />
                       </li>
                     );
                   })}

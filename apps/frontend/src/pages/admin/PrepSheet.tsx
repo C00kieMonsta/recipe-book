@@ -441,6 +441,11 @@ export default function PrepSheet() {
           size="xl"
           ticks={mep.ticked}
           onTick={tick}
+          sharedStepProgress={{
+            key: lineId,
+            progress: line.stepProgress,
+            save: (step) => patchLine(eventId, lineId, { preparationStep: step }),
+          }}
           tickHint="La ligne passe En cours au premier coche."
           scaleSteps={scaleSteps}
           showBase

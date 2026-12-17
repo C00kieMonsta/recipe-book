@@ -51,6 +51,7 @@ export interface EventAttachment {
 }
 
 export type PrepStatus = "todo" | "doing" | "done";
+export type RecipeStepProgress = Record<number, { fingerprint: string; status: Exclude<PrepStatus, "todo"> }>;
 export type PrepPriority = 1 | 2 | 3;
 export const PREP_AVAILABILITIES = ["unknown", "ready", "partial", "blocked"] as const;
 export type PrepAvailability = (typeof PREP_AVAILABILITIES)[number];
@@ -63,6 +64,7 @@ export interface EventRecipeLine {
   course?: string;
   notes?: string;
   prepStatus?: PrepStatus;
+  stepProgress?: RecipeStepProgress;
   // Ingredient availability, independent of completion. Missing means not yet verified.
   availability?: PrepAvailability;
   priority?: PrepPriority;
