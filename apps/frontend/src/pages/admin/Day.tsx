@@ -1,6 +1,6 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { CalendarDays, CheckCircle2, EyeOff, MoreHorizontal, Pencil, Plus, Printer, Share2, ShoppingCart, Trash2, UserPlus, X } from "lucide-react";
+import { CalendarDays, Carrot, CheckCircle2, EyeOff, MoreHorizontal, Pencil, Plus, Printer, Share2, ShoppingCart, Trash2, UserPlus, X } from "lucide-react";
 import type { AppEvent, DayItem, Ingredient, Person, PrepLine, PrepPriority, PrepStatus, PrepTask, PrestationTypeSetting, Recipe, ScaledIngredient } from "@packages/types";
 import {
   addDays, calcRecipeCost, checklistCount, completionFields, courseIndex, datesOfIsoWeek, DEFAULT_PRESTATION_TYPES, filterByPerson, fmtQty, fmtTime, groupByPerson, groupByRecipe, isoWeekOf, longDayLabel,
@@ -10,7 +10,7 @@ import { api, ApiError, errorReason } from "@/lib/api";
 import { publishAssistantSelection } from "@/lib/assistant-context";
 import { todayIso } from "@/lib/dates";
 import { buildGroceryItems, groceryTitleFor } from "@/lib/grocery";
-import { defaultTaskEventId } from "@/lib/tasks";
+import { defaultTaskEventId, isMorningCuttingTask, morningCuttingLabel, MORNING_CUTTING_PREFIX, MORNING_CUTTING_TITLE } from "@/lib/tasks";
 import { readTour, writeTour } from "@/lib/tour-storage";
 import { NEXT_STATUS, plural, prestationLabel, usePlanningData } from "@/lib/use-planning-data";
 import { weekSummary, type ChecklistIntent } from "@/lib/week-summary";
@@ -22,6 +22,7 @@ import { useMediaQuery } from "@/hooks/use-media-query";
 import { clearMiseEnPlace } from "@/hooks/use-mise-en-place";
 import { useBackLink, useFullBleed, useTopTitle } from "@/components/admin/AdminLayout";
 import DayHeads from "@/components/admin/DayHeads";
+import DayCuttingDialog from "@/components/admin/DayCuttingDialog";
 import DragGhost from "@/components/admin/DragGhost";
 import FirstRunCallout from "@/components/admin/FirstRunCallout";
 import MoveToDayMenu from "@/components/admin/MoveToDayMenu";
@@ -37,7 +38,7 @@ import TaskComposer from "@/components/admin/TaskComposer";
 import TaskDialog, { type TaskDialogValue } from "@/components/admin/TaskDialog";
 import {
   ActionMenu, Button, Dialog, FilterButton, FilterChip, FilterGroup, IconButton, Menu, MenuCheck, MenuItem, MenuRadio, MenuSection, MenuSeparator,
-  SectionToggle, SelectPill, Tag, useMenu,
+  SectionToggle, SelectPill, Tag, useMenu, ViewTabs,
 } from "@/components/ui";
 import type { ActionMenuItem } from "@/components/ui";
 
@@ -251,6 +252,7 @@ export default function Day() {
   const personne = searchParams.get("personne") ?? "";
   const modeParam = searchParams.get("mode");
   const hideDone = searchParams.get("masquer") === "faites";
+  const cuttingView = searchParams.get("vue") === "decoupes";
   const mode: Mode = isMode(modeParam) && (modeParam !== "personne" || activePeople.length > 0) ? modeParam : "evenement";
 
   const [busy, setBusy] = useState(false);
@@ -258,6 +260,7 @@ export default function Day() {
   } | null>(null);
   const [printPending, setPrintPending] = useState(false);
   const [taskDialog, setTaskDialog] = useState<TaskDialogState | null>(null);
+  const [cuttingOpen, setCuttingOpen] = useState(false);
   const [composerOpen, setComposerOpen] = useState(false);
   const [confirmTask, setConfirmTask] = useState<PrepTask | null>(null);
   // Key of the row whose « Déplacer au… » Sheet opens after a touch release off every day cell.
@@ -285,9 +288,10 @@ export default function Day() {
     if (personne) sp.set("personne", personne);
     if (mode !== "evenement") sp.set("mode", mode);
     if (hideDone) sp.set("masquer", "faites");
+    if (cuttingView) sp.set("vue", "decoupes");
     const s = sp.toString();
     return s ? `?${s}` : "";
-  }, [personne, mode, hideDone]);
+  }, [personne, mode, hideDone, cuttingView]);
   const dayUrl = useCallback((d: string) => `/jour/${d}${query}`, [query]);
   const setParam = (key: string, value: string | null) => {
     const sp = new URLSearchParams(searchParams);
@@ -326,7 +330,11 @@ export default function Day() {
     () => prepLinesForDate(events, recipeById, clientById, courses, safeDate),
     [events, recipeById, clientById, courses, safeDate],
   );
-  const allTasks = useMemo(() => prepTasksForDate(events, clientById, safeDate), [events, clientById, safeDate]);
+  const dayTasks = useMemo(() => prepTasksForDate(events, clientById, safeDate), [events, clientById, safeDate]);
+  const allTasks = useMemo(() => dayTasks.filter((task) => !isMorningCuttingTask(task)), [dayTasks]);
+  const cuttingTasks = (personne ? filterByPerson(dayTasks, personne) : dayTasks).filter(isMorningCuttingTask);
+  const visibleCuttingTasks = (hideDone ? cuttingTasks.filter((task) => task.prepStatus !== "done") : cuttingTasks)
+    .sort((a, b) => (a.scheduledStart ?? "").localeCompare(b.scheduledStart ?? ""));
   const allItems = useMemo<DayItem[]>(() => [...allLines, ...allTasks], [allLines, allTasks]);
   // Recipe lines only, for the ?done= notice.
   const lines = useMemo(() => (personne ? filterByPerson(allLines, personne) : allLines), [allLines, personne]);
@@ -916,6 +924,7 @@ export default function Day() {
         onStatus={(s) => setStatus(item, s)}
         onPriority={(p) => void setPriority(item, p)}
         displayLabel={(() => {
+          if (isMorningCuttingTask(item)) return morningCuttingLabel(item.label);
           const prefix = item.recipeId && recipeById.get(item.recipeId)?.name;
           return prefix && item.label.startsWith(`${prefix} · `) ? item.label.slice(prefix.length + 3) : item.label;
         })()}
@@ -935,6 +944,9 @@ export default function Day() {
         <>
           <MenuItem icon={<Plus />} onSelect={openCreateTask}>
             Ajouter une tâche…
+          </MenuItem>
+          <MenuItem icon={<Carrot />} onSelect={() => setCuttingOpen(true)}>
+            Ajouter une découpe…
           </MenuItem>
           <MenuSeparator />
         </>
@@ -1185,6 +1197,25 @@ export default function Day() {
       {/* A short day keeps the week scroll offset, so the heads row stays put on the way back. */}
       <div className="mt-3 max-w-doc cols:min-h-screen">
         <h2 className="text-h3 print:text-h1">{title}</h2>
+        {!loading && !error && (
+          <ViewTabs aria-label="Planning du jour" className="no-print mt-3 border-b border-divider pb-2"
+            items={[{ key: "planning", label: "Planning" }, { key: "decoupes", label: MORNING_CUTTING_TITLE, count: cuttingTasks.length }]}
+            value={cuttingView ? "decoupes" : "planning"}
+            onChange={(key) => setParam("vue", key === "decoupes" ? key : null)} />
+        )}
+        {cuttingView ? (
+          <section aria-label={MORNING_CUTTING_TITLE} className="mt-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-h3">{MORNING_CUTTING_TITLE}</h3>
+              {showAddTask && <Button variant="ghost" size="sm" icon={<Carrot />} className="no-print" onClick={() => setCuttingOpen(true)}>Ajouter une découpe</Button>}
+            </div>
+            {loading ? <p className="mt-3 text-muted-foreground">Chargement…</p> : !error && (
+              visibleCuttingTasks.length > 0
+                ? <ul className="mt-2">{visibleCuttingTasks.map((task) => renderItem(task, "", !personne))}</ul>
+                : <p className="mt-3 text-sm text-muted-foreground">{cuttingTasks.length ? "Toutes les découpes sont terminées." : "Aucune découpe prévue ce jour."}</p>
+            )}
+          </section>
+        ) : <>
         <p className="mt-1 text-sm text-muted-foreground tabular-nums">{meta}</p>
         {!loading && !error && items.some((item) => item.prepStatus !== "done") && <MorningGuide items={items} />}
         {loading && (
@@ -1317,6 +1348,7 @@ export default function Day() {
             )}
           </div>
         )}
+        </>}
       </div>
 
       {lift.item && (
@@ -1333,6 +1365,30 @@ export default function Day() {
         onSubmit={submitTask}
         onDelete={dialogTaskId ? () => deleteTask(dialogEventId, dialogTaskId) : undefined}
       />
+
+      {cuttingOpen && (
+        <DayCuttingDialog
+          lines={allLines}
+          recipes={recipes}
+          recipeById={recipeById}
+          ingredientById={ingredientById}
+          events={dialogEvents}
+          defaultEventId={defaultEventId}
+          onClose={() => setCuttingOpen(false)}
+          onSave={async (eventId, label, notes) => {
+            const title = `${MORNING_CUTTING_PREFIX}${label}`;
+            if (title.length > 120) throw new Error("Raccourcis l’intitulé de la découpe.");
+            const event = eventById.get(eventId);
+            if (!event) throw new Error("L’événement de destination est introuvable.");
+            if (event.tasks?.some((task) => task.date === safeDate && task.label === title)) {
+              throw new Error("Une découpe identique figure déjà sur ce planning.");
+            }
+            await addTask(eventId, { label: title, date: safeDate, notes, prepStatus: "todo" });
+            setParam("vue", "decoupes");
+            toast({ title: "Découpe ajoutée au planning" });
+          }}
+        />
+      )}
 
       <Dialog
         open={confirmTask !== null}

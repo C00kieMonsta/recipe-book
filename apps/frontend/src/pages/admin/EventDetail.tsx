@@ -85,6 +85,7 @@ import { useTouchScreen } from "@/hooks/use-touch-screen";
 import { dayMonthShortLabel, longDayLabel, dayMonthLabel, weekdayOf, todayIso } from "@/lib/dates";
 import { plural } from "@/lib/use-planning-data";
 import { exportMenuPdf, pricingLines } from "@/lib/menu-pdf";
+import { isMorningCuttingTask, morningCuttingLabel, MORNING_CUTTING_TITLE } from "@/lib/tasks";
 import {
   PageHeader,
   Section,
@@ -111,6 +112,7 @@ import {
   PillTag,
   EmptyState,
   Callout,
+  ViewTabs,
 } from "@/components/ui";
 import { PREP_STATUS_OPTIONS } from "@/components/ui/StatusControl";
 import LedgerEntryForm from "@/components/comptes/LedgerEntryForm";
@@ -598,7 +600,16 @@ export default function EventDetail() {
 
   // ── Tasks ─────────────────────────────────────────────────────────────────
   const tasks = tasksOf(event);
-  const unlinkedTasks = tasks.filter((task) => !task.recipeLineId || !event.recipes.some((line) => line.lineId === task.recipeLineId));
+  const cuttingView = searchParams.get("taches") === "decoupes";
+  const cuttingTasks = tasks.filter(isMorningCuttingTask);
+  const cuttingByDay = new Map<string, EventTask[]>();
+  for (const task of cuttingTasks) {
+    const sameDay = cuttingByDay.get(task.date) ?? [];
+    sameDay.push(task);
+    cuttingByDay.set(task.date, sameDay);
+  }
+  const unlinkedTasks = tasks.filter((task) => !isMorningCuttingTask(task) &&
+    (!task.recipeLineId || !event.recipes.some((line) => line.lineId === task.recipeLineId)));
   // The seven days ending on the event day, for « Déplacer au… ».
   const moveDays = Array.from({ length: 7 }, (_, i) => addDays(event.date, i - 6));
 
@@ -1146,7 +1157,7 @@ export default function EventDetail() {
         )}
         {tasks.some((task) => task.recipeLineId === line.lineId) && (
           <div className="ml-4 border-l border-divider pl-2">
-            {tasks.filter((task) => task.recipeLineId === line.lineId).map(renderTask)}
+            {tasks.filter((task) => task.recipeLineId === line.lineId && !isMorningCuttingTask(task)).map(renderTask)}
           </div>
         )}
       </div>
@@ -1161,7 +1172,7 @@ export default function EventDetail() {
         <PrepPriorityButton value={prepPriorityOf(task)} onChange={(priority) => patchTask(task.taskId, { priority })} />
         <div className="min-w-0 flex-1 px-1">
           <button type="button" onClick={() => openTaskEdit(task)} title={task.label} className="text-left text-sm text-foreground hover:underline touch:text-base">
-            {task.label}
+            {morningCuttingLabel(task.label)}
             {task.scheduledStart && task.scheduledEnd
               ? ` (${task.scheduledStart} à ${task.scheduledEnd})`
               : ""}
@@ -1542,11 +1553,29 @@ export default function EventDetail() {
       </div>
 
       <Section
-        title="Tâches"
-        meta={plural(unlinkedTasks.length, "tâche")}
-        action={<Button variant="ghost" size="sm" icon={<Plus />} onClick={openTaskCreate}>Tâche</Button>}
+        title={cuttingView ? MORNING_CUTTING_TITLE : "Tâches"}
+        meta={cuttingView ? plural(cuttingTasks.length, "découpe") : plural(unlinkedTasks.length, "tâche")}
+        action={cuttingView
+          ? <Button variant="ghost" size="sm" as={Link} to={`/jour/${todayIso()}?vue=decoupes`}>Ouvrir la vue Jour</Button>
+          : <Button variant="ghost" size="sm" icon={<Plus />} onClick={openTaskCreate}>Tâche</Button>}
       >
-        {unlinkedTasks.length === 0 ? (
+        <ViewTabs aria-label="Tâches de production" className="mb-3 border-b border-divider pb-2"
+          items={[{ key: "taches", label: "Tâches", count: unlinkedTasks.length }, { key: "decoupes", label: MORNING_CUTTING_TITLE, count: cuttingTasks.length }]}
+          value={cuttingView ? "decoupes" : "taches"} onChange={(key) => {
+            const next = new URLSearchParams(searchParams);
+            if (key === "decoupes") next.set("taches", key);
+            else next.delete("taches");
+            setSearchParams(next, { replace: true });
+          }} />
+        {cuttingView ? (
+          cuttingTasks.length === 0 ? <p className="text-sm text-muted-foreground">Aucune découpe planifiée.</p> :
+            [...cuttingByDay].sort(([a], [b]) => a.localeCompare(b)).map(([date, dailyTasks]) => (
+              <section key={date} className="mb-4">
+                <h3 className="mb-1 font-semibold">{longDayLabel(date)}</h3>
+                {dailyTasks.sort((a, b) => (a.scheduledStart ?? "").localeCompare(b.scheduledStart ?? "")).map(renderTask)}
+              </section>
+            ))
+        ) : unlinkedTasks.length === 0 ? (
           <p className="text-sm text-muted-foreground">Aucune tâche. Ajoutez une préparation et reliez-la à une recette si nécessaire.</p>
         ) : (
           <div>{unlinkedTasks.map(renderTask)}</div>
