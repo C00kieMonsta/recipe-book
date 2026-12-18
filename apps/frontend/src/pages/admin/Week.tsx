@@ -1142,6 +1142,7 @@ export default function Week() {
         mode={taskDialog?.mode ?? "create"}
         initial={taskDialog?.initial ?? { label: "", date: monday, eventId: "", assignedTo: [], notes: "" }}
         events={dialogEvents}
+        recipeCatalog={recipeById}
         people={people}
         onSubmit={submitTask}
         onDelete={taskDialog?.mode === "edit" && taskDialog.taskId ? () => deleteTask(taskDialog.eventId, taskDialog.taskId as string) : undefined}

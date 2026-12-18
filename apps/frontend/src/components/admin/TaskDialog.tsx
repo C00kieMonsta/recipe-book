@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import type { Person } from "@packages/types";
+import type { Person, Recipe } from "@packages/types";
 import Button from "@/components/ui/Button";
 import Dialog from "@/components/ui/Dialog";
 import FieldLabel from "@/components/ui/FieldLabel";
-import { isMorningCuttingTask, morningCuttingLabel } from "@/lib/tasks";
+import SearchSelect from "@/components/ui/SearchSelect";
+import { isMorningCuttingTask, morningCuttingLabel, splitTaskRecipeNotes } from "@/lib/tasks";
 import { PersonChip } from "./PersonChips";
 
 export interface TaskDialogValue { label: string; date: string; eventId: string; assignedTo: string[]; notes: string; recipeLineId?: string | null; morningCutting?: boolean }
@@ -17,6 +18,7 @@ export interface TaskDialogProps {
   // Candidate events, label "Mariage Dupont · sam. 17"; empty hides the field (event page).
   events: { eventId: string; label: string; recipes?: { lineId: string; name: string }[] }[];
   people: Person[];
+  recipeCatalog?: ReadonlyMap<string, Pick<Recipe, "recipeId" | "name" | "category" | "mergedIntoRecipeId">>;
   // The dialog closes when the promise resolves and stays open when it rejects.
   onSubmit: (value: TaskDialogValue) => Promise<void>;
   // Edit mode only; the dialog asks for confirmation itself.
@@ -27,21 +29,6 @@ const PERSON_TOGGLE = "inline-flex h-8 items-center gap-1.5 rounded-sm pl-1 pr-2
 const PERSON_ON = "bg-selected text-primary shadow-[0_0_0_1px_rgba(35,131,226,0.35)] hover:bg-selected";
 const NOTE_LIMIT = 500;
 const NOTE_LAYOUT = "px-2 py-1.5 text-sm leading-normal whitespace-pre-wrap [overflow-wrap:anywhere] touch:text-base";
-const RECIPE_URL = /^https?:\/\/[^\s/]+\/recipes\/[0-9a-f-]{36}$/i;
-
-function splitTaskNotes(notes: string) {
-  const lines = notes.trimEnd().split(/\r?\n/);
-  const references: { label?: string; url: string }[] = [];
-  let end = lines.length;
-  while (end > 0) {
-    const parts = lines[end - 1].split(" · ").map((part) => part.trim());
-    const label = RECIPE_URL.test(parts[0]) ? undefined : parts.shift();
-    if (!parts.length || parts.some((part) => !RECIPE_URL.test(part))) break;
-    references.unshift(...parts.map((url) => ({ label: parts.length === 1 ? label : undefined, url })));
-    end--;
-  }
-  return { text: lines.slice(0, end).join("\n").trimEnd(), links: lines.slice(end).join("\n"), references };
-}
 
 export default function TaskDialog(props: TaskDialogProps) {
   // The form mounts fresh on every open so its state starts from `initial`.
@@ -49,14 +36,15 @@ export default function TaskDialog(props: TaskDialogProps) {
   return <TaskForm {...props} />;
 }
 
-function TaskForm({ onClose, mode, initial, events, people, onSubmit, onDelete, labelLimit = 120 }: TaskDialogProps) {
+function TaskForm({ onClose, mode, initial, events, people, recipeCatalog, onSubmit, onDelete, labelLimit = 120 }: TaskDialogProps) {
   const [label, setLabel] = useState(() => morningCuttingLabel(initial.label));
   const [cutting, setCutting] = useState(() => initial.morningCutting ?? (morningCuttingLabel(initial.label) !== initial.label ? true : undefined));
   const [date, setDate] = useState(initial.date);
   const [eventId, setEventId] = useState(() => (events.some((ev) => ev.eventId === initial.eventId) || events.length === 0 ? initial.eventId : events[0].eventId));
   const [recipeLineId, setRecipeLineId] = useState(initial.recipeLineId ?? "");
   const [assignedTo, setAssignedTo] = useState<string[]>(initial.assignedTo);
-  const [{ text: initialNote, links, references }] = useState(() => splitTaskNotes(initial.notes));
+  const [{ text: initialNote, links: initialLinks }] = useState(() => splitTaskRecipeNotes(initial.notes));
+  const [links, setLinks] = useState(initialLinks);
   const [notes, setNotes] = useState(initialNote);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -68,13 +56,19 @@ function TaskForm({ onClose, mode, initial, events, people, onSubmit, onDelete, 
   const active = people.filter((p) => p.active);
   const trimmed = label.trim();
   const morningCutting = cutting ?? isMorningCuttingTask({ label: trimmed });
-  const canSubmit = trimmed.length > 0 && date.length > 0 && !busy;
+  const savedNotes = [notes.trim(), links].filter(Boolean).join("\n");
+  const canSubmit = trimmed.length > 0 && date.length > 0 && savedNotes.length <= NOTE_LIMIT && !busy;
+  const references = splitTaskRecipeNotes(links).references;
+  const linkedRecipeIds = new Set(references.map((ref) => ref.recipeId));
+  const recipeOptions = recipeCatalog ? [...recipeCatalog.values()]
+    .filter((recipe) => !recipe.mergedIntoRecipeId && !linkedRecipeIds.has(recipe.recipeId))
+    .map((recipe) => ({ value: recipe.recipeId, label: recipe.name, detail: recipe.category })) : [];
 
   const submit = async () => {
     if (!canSubmit) return;
     setBusy(true);
     try {
-      await onSubmit({ label: trimmed, date, eventId, assignedTo, notes: [notes.trim(), links].filter(Boolean).join("\n"), recipeLineId: recipeLineId || null, morningCutting });
+      await onSubmit({ label: trimmed, date, eventId, assignedTo, notes: savedNotes, recipeLineId: recipeLineId || null, morningCutting });
       onClose();
     } catch {
       setBusy(false);
@@ -175,23 +169,34 @@ function TaskForm({ onClose, mode, initial, events, people, onSubmit, onDelete, 
             </div>
           )}
           <div>
-            <FieldLabel htmlFor="task-recipe">Recette liée</FieldLabel>
+            <FieldLabel htmlFor="task-recipe">Ligne de production de l’événement</FieldLabel>
             <select id="task-recipe" className="input-field" value={recipeLineId} onChange={(e) => setRecipeLineId(e.target.value)}>
-              <option value="">Aucune recette</option>
+              <option value="">Aucune ligne de production</option>
               {(events.find((event) => event.eventId === eventId)?.recipes ?? []).map((recipe) => <option key={recipe.lineId} value={recipe.lineId}>{recipe.name}</option>)}
             </select>
+            {eventId && recipeLineId && <a className="mt-1 inline-block text-sm text-primary underline" href={`/events/${eventId}/lines/${recipeLineId}`} target="_blank" rel="noreferrer">Ouvrir la fiche de production</a>}
           </div>
-          {references.length > 0 && (
-            <details className="text-sm text-muted-foreground">
-              <summary className="cursor-pointer">Liens vers les recettes ({references.length})</summary>
-              <ul className="ml-4 mt-2 space-y-1">
-                {references.map(({ label, url }, index) => (
-                  <li key={`${url}:${index}`}>
-                    <a className="text-primary underline" href={url} target="_blank" rel="noreferrer">{label || `Ouvrir la recette ${index + 1}`}</a>
-                  </li>
-                ))}
-              </ul>
-            </details>
+          {(references.length > 0 || recipeOptions.length > 0) && (
+            <div>
+              <FieldLabel htmlFor="task-recipe-reference">Fiches recettes</FieldLabel>
+              {references.length > 0 && <ul className="mb-1 space-y-1 text-sm">
+                {references.map((ref, index) => {
+                  const name = recipeCatalog?.get(ref.recipeId)?.name ?? ref.label ?? `Ouvrir la recette ${index + 1}`;
+                  return <li key={`${ref.url}:${index}`} className="flex items-center justify-between gap-2">
+                    <a className="text-primary underline" href={ref.path} target="_blank" rel="noreferrer">{name}</a>
+                    <Button type="button" variant="ghost" size="sm" aria-label={`Retirer le lien vers ${name}`} onClick={() => {
+                      const remaining = references.filter((_, position) => position !== index);
+                      setLinks(remaining.map((item) => item.path).join("\n"));
+                    }}>Retirer</Button>
+                  </li>;
+                })}
+              </ul>}
+              {recipeOptions.length > 0 && <SearchSelect id="task-recipe-reference" options={recipeOptions} value="" placeholder="Ajouter une fiche recette…" searchDetails
+                onChange={(id) => {
+                  if (id) setLinks([...references.map((ref) => ref.path), `/recipes/${id}`].join("\n"));
+                }} />}
+              {savedNotes.length > NOTE_LIMIT && <p className="mt-1 text-sm text-danger">Raccourcis la note ou retire un lien pour enregistrer.</p>}
+            </div>
           )}
           {active.length > 0 && (
             <div>

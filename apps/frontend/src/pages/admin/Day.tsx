@@ -37,6 +37,7 @@ import PrepPriorityButton, { PrepPriorityBadge, PREP_PRIORITY_LABEL } from "@/co
 import { Dot, StatusDot } from "@/components/admin/StatusDot";
 import TaskComposer from "@/components/admin/TaskComposer";
 import TaskDialog, { type TaskDialogValue } from "@/components/admin/TaskDialog";
+import TaskRecipeShortcut from "@/components/admin/TaskRecipeShortcut";
 import {
   ActionMenu, Button, Dialog, FilterButton, FilterChip, FilterGroup, IconButton, Menu, MenuCheck, MenuItem, MenuRadio, MenuSection, MenuSeparator,
   SectionToggle, SelectPill, Tag, useMenu, ViewTabs,
@@ -929,6 +930,7 @@ export default function Day() {
       <TaskRow
         key={key}
         task={item}
+        from={here}
         people={people}
         second={second}
         onStatus={(s) => setStatus(item, s)}
@@ -1385,6 +1387,7 @@ export default function Day() {
         labelLimit={taskDialog?.cooking ? 120 - COOKING_TASK_PREFIX.length : undefined}
         initial={taskDialog?.initial ?? EMPTY_TASK}
         events={dialogEvents}
+        recipeCatalog={recipeById}
         people={people}
         onSubmit={submitTask}
         onDelete={dialogTaskId ? () => deleteTask(dialogEventId, dialogTaskId) : undefined}
@@ -1587,6 +1590,7 @@ function LineRow({ line, people, to, from, second, onStatus, onPriority, stepMet
 
 interface TaskRowProps extends RowLiftProps {
   task: PrepTask;
+  from: string;
   people: Person[];
   second: string;
   onStatus: (s: PrepStatus) => void;
@@ -1600,7 +1604,7 @@ interface TaskRowProps extends RowLiftProps {
 }
 
 // One task: same row as a line without portions; the whole row opens the edit dialog.
-function TaskRow({ task, people, second, onStatus, onPriority, displayLabel, onAssign, onEdit, onDelete, days, onMove, liftHandlers, lifted, moveOpen, onMoveClose, draggable, onNativeDragStart, onNativeDragEnd }: TaskRowProps) {
+function TaskRow({ task, from, people, second, onStatus, onPriority, displayLabel, onAssign, onEdit, onDelete, days, onMove, liftHandlers, lifted, moveOpen, onMoveClose, draggable, onNativeDragStart, onNativeDragEnd }: TaskRowProps) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const isDone = task.prepStatus === "done";
   const after: ActionMenuItem[] = [
@@ -1632,6 +1636,13 @@ function TaskRow({ task, people, second, onStatus, onPriority, displayLabel, onA
         {task.recipeLineId && <Button className="no-print text-muted-foreground" variant="ghost" size="sm" icon={<CalendarDays />} onClick={onEdit}>Changer de jour</Button>}
       </div>
       </div>
+      <TaskRecipeShortcut
+        notes={task.notes}
+        productionPath={task.recipeLineId ? `/events/${task.eventId}/lines/${task.recipeLineId}` : undefined}
+        from={from}
+        onEdit={onEdit}
+        className={ABOVE}
+      />
       {onAssign ? (
         <ItemAssign item={task} people={people} open={pickerOpen} onOpen={() => setPickerOpen(true)} onClose={() => setPickerOpen(false)} onChange={onAssign} title="Assigner la tâche" />
       ) : (

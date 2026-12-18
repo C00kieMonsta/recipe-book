@@ -122,6 +122,7 @@ import RecipeStageReferences from "@/components/admin/RecipeStageReferences";
 import PersonPicker from "@/components/admin/PersonPicker";
 import NewClientDialog from "@/components/admin/NewClientDialog";
 import TaskDialog, { type TaskDialogValue } from "@/components/admin/TaskDialog";
+import TaskRecipeShortcut from "@/components/admin/TaskRecipeShortcut";
 import MoveToDayMenu from "@/components/admin/MoveToDayMenu";
 import AttachmentsSection from "@/components/admin/AttachmentsSection";
 import NewRecipeDialog from "@/components/admin/NewRecipeDialog";
@@ -1182,6 +1183,12 @@ export default function EventDetail() {
           <Tag colour="gray" className="mt-0.5 md:hidden" title={`Le ${dayPhrase(task.date)}`}>{shortDayLabel(task.date)}</Tag>
         </div>
         <Tag colour="gray" className="hidden shrink-0 md:inline-flex" title={`Le ${dayPhrase(task.date)}`}>{shortDayLabel(task.date)}</Tag>
+        <TaskRecipeShortcut
+          notes={task.notes}
+          productionPath={task.recipeLineId ? `/events/${event.eventId}/lines/${task.recipeLineId}` : undefined}
+          from={location.pathname + location.search}
+          onEdit={() => openTaskEdit(task)}
+        />
         <span className="relative inline-flex shrink-0">
           <PersonChips
             personIds={assigneesOf(task, event)}
@@ -1847,6 +1854,7 @@ export default function EventDetail() {
         initial={taskDialog?.initial ?? { label: "", date: event.date, eventId: event.eventId, assignedTo: [], notes: "" }}
         events={[{ eventId: event.eventId, label: event.name, recipes: event.recipes.map((line) => ({ lineId: line.lineId, name: recipeById.get(line.recipeId)?.name ?? line.recipeId })) }]}
         people={people}
+        recipeCatalog={recipeById}
         onSubmit={submitTask}
         onDelete={taskDialog?.mode === "edit" && taskDialog.taskId ? () => deleteTask(taskDialog.taskId as string) : undefined}
       />

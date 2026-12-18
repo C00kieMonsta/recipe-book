@@ -160,7 +160,7 @@ describe("planning task forms", () => {
     );
   });
 
-  it("shows all cutting instructions before the date and preserves collapsed recipe links when saving", async () => {
+  it("shows all cutting instructions before the date and preserves direct recipe links when saving", async () => {
     const instructions = "- 560 g en dés pour les gambas\n- 2,1 kg à confire pour la biche";
     const link = "https://example.com/recipes/29fc3ce6-5106-4cf9-a1a3-5e226c1b0abd";
     const onSubmit = jest.fn().mockResolvedValue(undefined);
@@ -187,13 +187,42 @@ describe("planning task forms", () => {
     expect([...form.querySelectorAll("input, textarea")].slice(0, 3).map((field) => field.id))
       .toEqual(["task-label", "task-notes", "task-date"]);
     expect(form.querySelector("textarea")?.value).toBe(instructions);
-    expect(form.querySelector("details")?.open).toBe(false);
-    expect(form.querySelector("details a")?.getAttribute("href")).toBe(link);
+    expect(form.querySelector("a")?.getAttribute("href")).toBe("/recipes/29fc3ce6-5106-4cf9-a1a3-5e226c1b0abd");
     await act(async () => {
       form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     });
     expect(onSubmit).toHaveBeenCalledWith(
       expect.objectContaining({ notes: `${instructions}\nGambas · ${link}` }),
+    );
+  });
+
+  it("adds a catalog recipe to a task without adding an event production line", async () => {
+    const recipe = { recipeId: "gambas-noel", name: "Gambas de Noël", category: "Noël 2026" };
+    const onSubmit = jest.fn().mockResolvedValue(undefined);
+    act(() => root.render(
+      <TaskDialog
+        open
+        mode="create"
+        initial={{
+          label: "Préparer la brunoise", date: "2026-12-18", eventId: "noel", assignedTo: [], notes: "Tailler les légumes.",
+        }}
+        events={[]}
+        people={[]}
+        recipeCatalog={new Map([[recipe.recipeId, recipe]])}
+        onClose={jest.fn()}
+        onSubmit={onSubmit}
+      />,
+    ));
+    act(() => document.getElementById("task-recipe-reference")!.focus());
+    const choice = document.querySelector<HTMLButtonElement>('[role="option"]')!;
+    act(() => choice.click());
+    const form = document.querySelector("form")!;
+    expect(form.querySelector("a")?.textContent).toBe("Gambas de Noël");
+    await act(async () => {
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ recipeLineId: null, notes: "Tailler les légumes.\n/recipes/gambas-noel" }),
     );
   });
 });

@@ -5,6 +5,25 @@ export const MORNING_CUTTING_TITLE = "Mise en place du matin et découpe";
 export const MORNING_CUTTING_PREFIX = "Découpe du matin · ";
 export const COOKING_TASK_PREFIX = "Cuisson · ";
 
+const RECIPE_PATH = /^(?:https?:\/\/[^\s/]+)?(\/recipes\/([\w-]+))$/i;
+
+export function splitTaskRecipeNotes(notes: string) {
+  const lines = notes.trimEnd().split(/\r?\n/);
+  const references: { label?: string; url: string; path: string; recipeId: string }[] = [];
+  let end = lines.length;
+  while (end > 0) {
+    const parts = lines[end - 1].split(" · ").map((part) => part.trim());
+    const label = RECIPE_PATH.test(parts[0]) ? undefined : parts.shift();
+    const links = parts.map((url) => ({ url, match: url.match(RECIPE_PATH) }));
+    if (!links.length || links.some(({ match }) => !match)) break;
+    references.unshift(...links.flatMap(({ url, match }) => match ? [{
+      label: links.length === 1 ? label : undefined, url, path: match[1], recipeId: match[2],
+    }] : []));
+    end--;
+  }
+  return { text: lines.slice(0, end).join("\n").trimEnd(), links: lines.slice(end).join("\n"), references };
+}
+
 const CUTTING_ACTION = /^(?:(?:finir de|commencer a|puis)\s+)?(?:decoupe(?:r)?|taill(?:e|er|age)|coup(?:e|er)|trancher|detailler|eminc(?:er|age)|cisel(?:er|age)|hach(?:er|age)|epluch(?:er|age)|epepiner|equeuter|effeuiller|parer|raper|lever les supremes|passer (?:a|sur) la mandoline)\b/i;
 const COOKING_ACTION = /^(?:(?:faire|laisser|finir de|commencer a|puis)\s+)?(?:cuire|precuire|cuisson|rotir|braiser|blanchir|pocher|saisir|colorer|confire|frire|rechauffer|enfourner|carameliser|torrefier|mijoter|griller|faire revenir|revenir|reduire|faire suer|suer|porter a ebullition)\b/i;
 const COOKING_TASK = /^(?:lancer\b.*\bcuisson\b|produire\b.*\bfoie gras\b|preparer\b.*\b(?:carottes confites|chicons braises|fenouil roti|pommes aux airelles|jus miso|sauce aux mures|sauce champagne-citron|presse de pommes de terre))\b/i;
