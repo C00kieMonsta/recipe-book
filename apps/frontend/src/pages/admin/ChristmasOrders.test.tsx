@@ -147,6 +147,44 @@ describe("Christmas order confirmation on save", () => {
     expect(section.textContent).not.toContain("26 décembre");
   });
 
+  it("counts packing formats per order, separates sauce pots and follows the pickup date filter", async () => {
+    const make = (quantity: number, index: number, status: ChristmasOrder["status"] = "confirmed"): ChristmasOrder => ({
+      ...order,
+      orderId: String(index),
+      clientName: `Client ${index}`,
+      pickupDate: index === 1 ? "2026-12-19" : "2026-12-24",
+      status,
+      lines: [{ productId: "bar", quantity }, ...(index === 2 ? [{ productId: "biche" as const, quantity: 2 }] : [])],
+    });
+    jest.mocked(api.christmasOrders.list).mockResolvedValue([
+      ...[1, 2, 2, 2, 2, 5].map((quantity, index) => make(quantity, index + 1)),
+      make(4, 7, "collected"), make(4, 8, "cancelled"), make(4, 9, "review"),
+    ]);
+    await act(async () => { root.render(<ChristmasOrders />); });
+    await click("Conditionnement");
+    const section = container.querySelector('[aria-label="Conditionnement Noël"]')!;
+    const rowFor = (name: string) => [...section.querySelectorAll("tbody tr")].find((row) => row.querySelector("th")?.textContent === name)!;
+    const fish = rowFor("Filet de bar rôti");
+    const sauce = rowFor("Sauce beurre champagne et citron · Bar rôti");
+    expect([...fish.querySelectorAll("summary > span:first-child")].map((el) => el.textContent))
+      .toEqual(["1 boîte de 1 personne", "4 boîtes de 2 personnes", "1 boîte de 5 personnes"]);
+    expect(fish.querySelector("summary")?.textContent).toContain("n° 001");
+    expect(sauce.textContent).toContain("n° 002, n° 003, n° 004, n° 005");
+    expect(sauce.textContent).toContain("4 pots de 2 personnes");
+    expect(sauce.textContent).toContain("14 portions");
+    expect(sauce.textContent).toContain("Client 6");
+    expect(sauce.textContent).not.toContain("Client 7");
+    expect(rowFor("Pressé de pommes de terre").textContent).toContain("1 boîte de 4 personnes");
+    expect(rowFor("Mousseline de panais · Biche et bar").textContent).toContain("1 boîte de 4 personnes");
+
+    const select = container.querySelector<HTMLSelectElement>('[aria-label="Jour de départ"]')!;
+    await act(async () => { select.value = "2026-12-19"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(rowFor("Filet de bar rôti").querySelector("summary")?.textContent).toContain("1 boîte de 1 personne");
+    expect(rowFor("Sauce beurre champagne et citron · Bar rôti").querySelector("summary")?.textContent).toContain("1 pot de 1 personne");
+    expect(rowFor("Sauce beurre champagne et citron · Bar rôti").querySelector("summary")?.textContent).toContain("n° 001");
+    expect(rowFor("Pressé de pommes de terre").textContent).not.toContain("4 personnes");
+  });
+
   it("hides revenue and editor prices from accounts without accounting access", async () => {
     mockCanAccessAccounting = false;
     await render();

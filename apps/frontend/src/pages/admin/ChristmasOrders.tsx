@@ -6,6 +6,7 @@ import { Button, Checkbox, PageHeader } from "@/components/ui";
 import { useAuth } from "@/contexts/AuthContext";
 import ChristmasRevenue from "./ChristmasRevenue";
 import ChristmasGroceries from "./ChristmasGroceries";
+import ChristmasPacking from "./ChristmasPacking";
 
 const labels: Record<ChristmasOrderStatus, string> = { review: "À vérifier", confirmed: "Confirmée", collected: "Retirée", cancelled: "Annulée" };
 const colors: Record<ChristmasOrderStatus, string> = { review: "bg-amber-100 text-amber-900", confirmed: "bg-green-100 text-green-800", collected: "bg-blue-100 text-blue-800", cancelled: "bg-gray-100 text-gray-700" };
@@ -37,7 +38,7 @@ export default function ChristmasOrders() {
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [date, setDate] = useState("");
-  const [view, setView] = useState<"departures" | "production" | "revenue" | "groceries">("departures");
+  const [view, setView] = useState<"departures" | "production" | "packing" | "revenue" | "groceries">("departures");
   const currentView = view === "revenue" && !canAccessAccounting ? "departures" : view;
   const [onePagePerDay, setOnePagePerDay] = useState(true);
   const [draft, setDraft] = useState<ChristmasOrderInput | null>(null);
@@ -52,6 +53,10 @@ export default function ChristmasOrders() {
     finally { setLoading(false); }
   }
   useEffect(() => { void reload(); }, []);
+  const orderNumbers = useMemo(() => new Map(
+    [...orders].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.orderId.localeCompare(b.orderId))
+      .map((order, index) => [order.orderId, String(index + 1).padStart(3, "0")]),
+  ), [orders]);
   const days = useMemo(() => [...new Set(orders.map(o => o.pickupDate))].sort((a, b) => (a || "9999").localeCompare(b || "9999")), [orders]);
   const visible = useMemo(() => orders.filter(o => (!date || (date === "undated" ? !o.pickupDate : o.pickupDate === date)) && (!query || [o.clientName, o.email, o.notes].join(" ").toLowerCase().includes(query.toLowerCase()))).sort((a,b) => (a.pickupDate || "9999").localeCompare(b.pickupDate || "9999") || pickupMinute(a.pickupTime) - pickupMinute(b.pickupTime) || a.clientName.localeCompare(b.clientName)), [orders, date, query]);
   const active = visible.filter(o => o.status === "confirmed" || o.status === "collected");
@@ -125,13 +130,14 @@ export default function ChristmasOrders() {
     <div className="no-print mb-4 flex flex-wrap items-center gap-2">
       <Button variant={currentView === "departures" ? "primary" : "default"} aria-pressed={currentView === "departures"} onClick={() => setView("departures")}>Départs par jour</Button>
       <Button variant={currentView === "production" ? "primary" : "default"} aria-pressed={currentView === "production"} onClick={() => setView("production")}>Totaux à préparer</Button>
+      <Button variant={currentView === "packing" ? "primary" : "default"} aria-pressed={currentView === "packing"} onClick={() => setView("packing")}>Conditionnement</Button>
       <Button variant={currentView === "groceries" ? "primary" : "default"} aria-pressed={currentView === "groceries"} onClick={() => setView("groceries")}>Liste de courses</Button>
       {canAccessAccounting && <Button variant={currentView === "revenue" ? "primary" : "default"} aria-pressed={currentView === "revenue"} onClick={() => setView("revenue")}>Chiffre d’affaires</Button>}
       {currentView === "departures" && <label className="ml-auto flex items-center gap-2 text-sm"><input type="checkbox" checked={onePagePerDay} onChange={e => setOnePagePerDay(e.target.checked)} />Impression : un jour par page</label>}
     </div>
     {error && <p role="alert" className="no-print mb-3 text-danger">{error}</p>}
     {draft && <section className="no-print mb-6 rounded-lg border border-border p-4">
-      <h2 className="mb-3 text-lg font-semibold">{editing ? "Modifier la commande" : "Nouvelle commande"}</h2>
+      <h2 className="mb-3 text-lg font-semibold">{editing ? `Modifier la commande n° ${orderNumbers.get(editing.orderId)}` : "Nouvelle commande"}</h2>
       {draft.status === "review" && <p className="mb-3 text-sm text-muted-foreground">L’enregistrement passe la commande en « Confirmée ».</p>}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <label className={label}>Client<input className={field} value={draft.clientName} onChange={e => patch("clientName",e.target.value)} /></label>
@@ -157,7 +163,7 @@ export default function ChristmasOrders() {
     </section>}
     {loading ? <p>Chargement…</p> : <>
       <p className="no-print mb-4 text-sm text-muted-foreground">{visible.length} commandes · {active.length} confirmées / retirées · {review.length} à vérifier</p>
-      {currentView === "groceries" ? <ChristmasGroceries orders={orders} date={date} onOrdersChanged={setOrders} /> : currentView === "revenue" ? <ChristmasRevenue orders={visible} /> : currentView === "departures" ? <>
+      {currentView === "packing" ? <ChristmasPacking orders={visible} orderNumbers={orderNumbers} dayLabel={date ? dateLabel(date === "undated" ? "" : date) : undefined} onOpenOrder={open} /> : currentView === "groceries" ? <ChristmasGroceries orders={orders} date={date} onOrdersChanged={setOrders} /> : currentView === "revenue" ? <ChristmasRevenue orders={visible} /> : currentView === "departures" ? <>
         {visible.length === 0 && <p>Aucune commande.</p>}
         {displayedDays.map(d => {
           const group = visible.filter(o => o.pickupDate === d);
@@ -169,6 +175,7 @@ export default function ChristmasOrders() {
                 <tbody>{group.map(o => <tr key={o.orderId} className={"border-b border-border align-top " + (o.status === "cancelled" ? "text-muted-foreground line-through" : "")}>
                   <td className="p-2 tabular-nums">{o.pickupTime || "À préciser"}</td>
                   <th scope="row" className="p-2 font-medium">
+                    <span className="mr-2 text-muted-foreground tabular-nums">n° {orderNumbers.get(o.orderId)}</span>
                     <button className="no-print text-left hover:underline" disabled={savingPickups.has(o.orderId)} onClick={() => open(o)}>{o.clientName}</button>
                     <span className="hidden print:inline">{o.clientName}</span>
                     {o.notes && <span className="no-print mt-1 block text-caption font-normal text-muted-foreground">Note · ouvrir</span>}
